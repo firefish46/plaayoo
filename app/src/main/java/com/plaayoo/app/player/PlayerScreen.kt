@@ -199,7 +199,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         if (activity.inPip) return@Box
 
         // ---------- Gesture layer ----------
-        var accumulateHandled = remember { booleanArrayOf(false) }
+        val accumulateHandled = remember { booleanArrayOf(false) }
         Box(
             Modifier
                 .fillMaxSize()

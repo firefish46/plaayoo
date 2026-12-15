@@ -66,9 +66,8 @@ fun PermissionGate(content: @Composable () -> Unit) {
         askedOnce = true
     }
     LifecycleResumeEffect(Unit) {
-        val now = hasAccess(ctx)
-        if (now && !granted) granted = true
-        if (now) MediaRepository.scan()
+        // Permission may have been granted from system settings while we were away.
+        if (!granted && hasAccess(ctx)) granted = true
         onPauseOrDispose {}
     }
     LaunchedEffect(granted) {

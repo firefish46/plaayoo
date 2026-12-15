@@ -206,7 +206,8 @@ class ExoEngine(context: Context) : PlayerEngine {
         if (!player.isScrubbingModeEnabled) {
             player.setSeekParameters(if (exact) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
         }
-        player.seekTo(ms.coerceIn(0, maxOf(0, player.duration)))
+        val d = player.duration
+        player.seekTo(if (d == C.TIME_UNSET) ms.coerceAtLeast(0) else ms.coerceIn(0, d))
     }
 
     override fun setScrubbing(enabled: Boolean) {

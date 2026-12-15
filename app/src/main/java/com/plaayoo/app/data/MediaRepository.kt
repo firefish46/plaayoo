@@ -61,11 +61,12 @@ object MediaRepository {
         )
     }
 
-    fun scan(debounceMs: Long = 0) {
+    /** [userInitiated] shows the pull-to-refresh spinner; background rescans stay silent. */
+    fun scan(debounceMs: Long = 0, userInitiated: Boolean = false) {
         scanJob?.cancel()
         scanJob = scope.launch {
             if (debounceMs > 0) delay(debounceMs)
-            _library.value = _library.value.copy(scanning = true)
+            if (userInitiated) _library.value = _library.value.copy(scanning = true)
             val videos = runCatching { query() }.getOrDefault(emptyList())
             val folders = group(videos)
             _library.value = Library(loaded = true, scanning = false, videos = videos, folders = folders)

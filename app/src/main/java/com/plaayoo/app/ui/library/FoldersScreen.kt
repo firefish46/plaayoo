@@ -115,7 +115,7 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = lib.scanning && lib.loaded,
-            onRefresh = { MediaRepository.scan() },
+            onRefresh = { MediaRepository.scan(userInitiated = true) },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             when {

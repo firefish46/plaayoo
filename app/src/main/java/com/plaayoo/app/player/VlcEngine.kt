@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.View
+import com.plaayoo.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,7 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
             "--freetype-rel-fontsize=16",
             "--freetype-outline-thickness=4",
             "--no-stats",
-        ),
+        ).apply { if (BuildConfig.DEBUG) add("-vv") },
     )
     private val mp = MediaPlayer(libVlc)
     private var layout: VLCVideoLayout? = null
@@ -138,7 +139,8 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
 
     override fun play() {
         if (_state.value.ended) {
-            mp.stop(); mp.play()
+            mp.stop(); mp.play(); mp.setTime(0, false)
+            _state.update { it.copy(ended = false) }
         } else mp.play()
         _state.update { it.copy(playWhenReady = true) }
     }
