@@ -1,0 +1,602 @@
+package com.plaayoo.app.player
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plaayoo.app.data.Prefs
+import com.plaayoo.app.data.formatDuration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class Side { LEFT, CENTER, RIGHT }
+private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME, PINCH }
+
+private sealed interface Hud {
+    data class Seek(val target: Long, val delta: Long) : Hud
+    data class Brightness(val value: Float) : Hud
+    data class Volume(val value: Float) : Hud
+    data class Zoom(val value: Float) : Hud
+}
+
+private data class TapSeek(val side: Side, val totalSec: Int, val stamp: Long = System.nanoTime())
+
+enum class PlayerSheet { AUDIO, SUBTITLES, SPEED, DECODER }
+
+@Composable
+fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
+    val engine = controller.engine
+    if (engine == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black)); return
+    }
+    val st by engine.state.collectAsStateWithLifecycle()
+    val settings by Prefs.settings.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var lockHint by remember { mutableStateOf(false) }
+    var position by remember { mutableLongStateOf(0L) }
+    var buffered by remember { mutableLongStateOf(0L) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var hud by remember { mutableStateOf<Hud?>(null) }
+    var holding by remember { mutableStateOf(false) }
+    var speedBeforeHold by remember { mutableFloatStateOf(1f) }
+    var tapSeek by remember { mutableStateOf<TapSeek?>(null) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    var interaction by remember { mutableLongStateOf(0L) }
+    var showRemaining by remember { mutableStateOf(false) }
+    var showSpinner by remember { mutableStateOf(false) }
+
+    fun poke() { interaction = System.nanoTime() }
+
+    LaunchedEffect(st.isPlaying) { activity.setKeepScreenOn(st.isPlaying) }
+    LaunchedEffect(st.videoWidth, st.videoHeight) { activity.autoOrientation(st.videoWidth, st.videoHeight) }
+    LaunchedEffect(engine) {
+        while (isActive) {
+            if (!scrubbing) {
+                position = engine.currentPosition()
+                buffered = engine.bufferedPosition()
+            }
+            delay(if (controlsVisible) 100 else 500)
+        }
+    }
+    LaunchedEffect(controlsVisible, interaction, st.isPlaying, sheet, scrubbing) {
+        if (controlsVisible && st.isPlaying && sheet == null && !scrubbing) {
+            delay(3_500); controlsVisible = false
+        }
+    }
+    LaunchedEffect(tapSeek) { if (tapSeek != null) { delay(800); tapSeek = null } }
+    LaunchedEffect(lockHint) { if (lockHint) { delay(2_500); lockHint = false } }
+    LaunchedEffect(controller.resumedAt) { if (controller.resumedAt != null) { delay(6_000); controller.resumedAt = null } }
+    LaunchedEffect(st.buffering, st.playWhenReady) {
+        showSpinner = false
+        if (st.buffering && st.playWhenReady) { delay(400); showSpinner = true }
+    }
+    // A new video starts with a clean view.
+    LaunchedEffect(controller.item) { zoom = 1f; pan = Offset.Zero }
+
+    BackHandler(enabled = locked) { lockHint = true }
+
+    fun togglePlay() {
+        if (st.isPlaying || (st.playWhenReady && !st.ended)) engine.pause() else engine.play()
+        poke()
+    }
+
+    fun seekStep(side: Side) {
+        val dir = if (side == Side.RIGHT) 1 else -1
+        val step = settings.seekStepSec
+        val prev = tapSeek
+        val total = if (prev != null && prev.side == side) prev.totalSec + step else step
+        tapSeek = TapSeek(side, total)
+        val dur = st.durationMs
+        val target = (engine.currentPosition() + dir * step * 1000L).coerceIn(0L, if (dur > 0) dur else Long.MAX_VALUE)
+        engine.seekTo(target, exact = true)
+        position = target
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // ---------- Video (pinch zoom resizes the view itself, so SurfaceView stays fast) ----------
+        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+            val w = maxWidth
+            val h = maxHeight
+            key(engine) {
+                AndroidView(
+                    factory = { ctx -> engine.createView(ctx).also { engine.setScaleMode(controller.scaleMode) } },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .requiredSize(w * zoom, h * zoom)
+                        .offset { IntOffset(pan.x.roundToInt(), pan.y.roundToInt()) },
+                )
+            }
+        }
+
+        if (activity.inPip) return@Box
+
+        // ---------- Gesture layer ----------
+        var accumulateHandled = remember { booleanArrayOf(false) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(locked, engine) {
+                    fun sideOf(x: Float) = when {
+                        x < size.width * 0.38f -> Side.LEFT
+                        x > size.width * 0.62f -> Side.RIGHT
+                        else -> Side.CENTER
+                    }
+                    detectTapGestures(
+                        onPress = { pos ->
+                            accumulateHandled[0] = false
+                            if (!locked) {
+                                val side = sideOf(pos.x)
+                                val ts = tapSeek
+                                // Keep tapping the same side to keep seeking (YouTube/MovieBox style).
+                                if (ts != null && side != Side.CENTER && side == ts.side) {
+                                    seekStep(side); accumulateHandled[0] = true
+                                }
+                            }
+                            tryAwaitRelease()
+                            if (holding) {
+                                holding = false
+                                controller.setSpeed(speedBeforeHold)
+                            }
+                        },
+                        onTap = {
+                            if (accumulateHandled[0]) return@detectTapGestures
+                            if (locked) lockHint = !lockHint
+                            else { controlsVisible = !controlsVisible; poke() }
+                        },
+                        onDoubleTap = { pos ->
+                            if (locked || accumulateHandled[0]) return@detectTapGestures
+                            when (val side = sideOf(pos.x)) {
+                                Side.CENTER -> togglePlay()
+                                else -> seekStep(side)
+                            }
+                        },
+                        onLongPress = {
+                            if (locked) return@detectTapGestures
+                            val s = engine.state.value
+                            if (s.isPlaying || s.playWhenReady) {
+                                speedBeforeHold = controller.currentSpeed
+                                controller.setSpeed(settings.holdSpeed)
+                                if (!s.isPlaying) engine.play()
+                                holding = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        },
+                    )
+                }
+                .pointerInput(locked, engine) {
+                    if (locked) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var mode = DragMode.NONE
+                        var acc = Offset.Zero
+                        val startPos = engine.currentPosition()
+                        val dur = engine.state.value.durationMs
+                        var start = 0f
+                        var target = startPos
+                        var lastSeek = 0L
+                        // Top/bottom strips belong to the system (notification shade, home gesture).
+                        val edge = 40.dp.toPx()
+                        val inSystemZone = down.position.y < edge || down.position.y > size.height - edge
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2) {
+                                if (mode == DragMode.SEEK) { engine.setScrubbing(false); scrubbing = false }
+                                mode = DragMode.PINCH
+                                zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 4f)
+                                val maxX = ((zoom - 1f) * size.width / 2f).coerceAtLeast(0f)
+                                val maxY = ((zoom - 1f) * size.height / 2f).coerceAtLeast(0f)
+                                val p = pan + event.calculatePan()
+                                pan = Offset(p.x.coerceIn(-maxX, maxX), p.y.coerceIn(-maxY, maxY))
+                                hud = Hud.Zoom(zoom)
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+                            if (mode == DragMode.PINCH || holding || inSystemZone) continue
+                            val ch = pressed.first()
+                            acc += ch.positionChange()
+                            if (mode == DragMode.NONE) {
+                                if (acc.getDistance() < viewConfiguration.touchSlop * 1.5f) continue
+                                mode = when {
+                                    abs(acc.x) > abs(acc.y) -> if (dur > 0) DragMode.SEEK else DragMode.NONE
+                                    down.position.x < size.width / 2 -> DragMode.BRIGHTNESS
+                                    else -> DragMode.VOLUME
+                                }
+                                when (mode) {
+                                    DragMode.SEEK -> { engine.setScrubbing(true); scrubbing = true }
+                                    DragMode.BRIGHTNESS -> start = activity.brightness()
+                                    DragMode.VOLUME -> start = activity.volumeFraction()
+                                    else -> {}
+                                }
+                                if (mode == DragMode.NONE) continue
+                            }
+                            ch.consume()
+                            when (mode) {
+                                DragMode.SEEK -> {
+                                    // One screen width ≈ 2 minutes (less for short clips).
+                                    val range = (dur / 2).coerceIn(20_000L, 120_000L)
+                                    target = (startPos + acc.x / size.width * range).toLong().coerceIn(0L, dur)
+                                    position = target
+                                    hud = Hud.Seek(target, target - startPos)
+                                    val now = System.nanoTime()
+                                    if (now - lastSeek > 50_000_000L) { engine.seekTo(target, exact = false); lastSeek = now }
+                                }
+                                DragMode.BRIGHTNESS -> {
+                                    val v = (start - acc.y / (size.height * 0.7f)).coerceIn(0f, 1f)
+                                    activity.setBrightness(v); hud = Hud.Brightness(v)
+                                }
+                                DragMode.VOLUME -> {
+                                    val v = (start - acc.y / (size.height * 0.7f)).coerceIn(0f, 1f)
+                                    activity.setVolumeFraction(v); hud = Hud.Volume(v)
+                                }
+                                else -> {}
+                            }
+                        }
+                        if (mode == DragMode.SEEK) {
+                            engine.seekTo(target, exact = true)
+                            engine.setScrubbing(false)
+                            scrubbing = false
+                        }
+                        if (mode != DragMode.NONE) hud = null
+                    }
+                },
+        )
+
+        // ---------- Gesture feedback ----------
+        TapSeekRipple(tapSeek)
+        HudView(hud, Modifier.align(Alignment.Center))
+        AnimatedVisibility(holding, Modifier.align(Alignment.TopCenter).padding(top = 28.dp), enter = fadeIn() + scaleIn(), exit = fadeOut()) {
+            Pill {
+                Text("${trimSpeed(settings.holdSpeed)}x", color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (showSpinner && hud == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), color = Color.White, strokeWidth = 3.dp)
+        }
+
+        // ---------- Controls ----------
+        AnimatedVisibility(controlsVisible && !locked && controller.fatalError == null, enter = fadeIn(), exit = fadeOut()) {
+            Controls(
+                activity = activity,
+                controller = controller,
+                state = st,
+                position = position,
+                buffered = buffered,
+                showRemaining = showRemaining,
+                onToggleRemaining = { showRemaining = !showRemaining; poke() },
+                onTogglePlay = { togglePlay() },
+                onScrubStart = { scrubbing = true; engine.setScrubbing(true); poke() },
+                onScrub = { ms -> position = ms; engine.seekTo(ms, exact = false) },
+                onScrubEnd = { ms -> position = ms; engine.seekTo(ms, exact = true); engine.setScrubbing(false); scrubbing = false; poke() },
+                onLock = { locked = true; controlsVisible = false; lockHint = true },
+                onSheet = { sheet = it; poke() },
+                onScale = { zoom = 1f; pan = Offset.Zero; controller.cycleScale(); poke() },
+            )
+        }
+
+        // ---------- Lock ----------
+        AnimatedVisibility(locked && lockHint, Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+                    .clickable { locked = false; lockHint = false; controlsVisible = true; poke() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Lock, "Unlock", tint = Color.White) }
+        }
+
+        // ---------- Notices ----------
+        val notice = controller.notice
+        AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = 72.dp), enter = fadeIn(), exit = fadeOut()) {
+            Pill { Text(notice?.text.orEmpty(), color = Color.White, fontSize = 14.sp) }
+        }
+        val resumeLabel = controller.resumeLabel()
+        AnimatedVisibility(
+            resumeLabel != null && !locked,
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 16.dp, bottom = 112.dp),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            Pill {
+                Text(resumeLabel.orEmpty(), color = Color.White, fontSize = 13.sp)
+                Spacer(Modifier.width(4.dp))
+                TextButton(onClick = { controller.startOver() }) {
+                    Text("Start over", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        controller.fatalError?.let { err ->
+            Column(
+                Modifier.align(Alignment.Center).padding(32.dp)
+                    .background(Color(0xE6202226), RoundedCornerShape(20.dp)).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Can't play this video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(err, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Row {
+                    TextButton(onClick = { controller.switchEngine(EngineKind.VLC_SW) }) { Text("Try software decoder") }
+                    TextButton(onClick = { activity.finish() }) { Text("Close") }
+                }
+            }
+        }
+    }
+
+    sheet?.let { s ->
+        PlayerSheets(
+            sheet = s, state = st, controller = controller, activity = activity,
+            onDismiss = { sheet = null; poke() },
+        )
+    }
+}
+
+@Composable
+private fun Controls(
+    activity: PlayerActivity,
+    controller: PlayerController,
+    state: EngineState,
+    position: Long,
+    buffered: Long,
+    showRemaining: Boolean,
+    onToggleRemaining: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onScrubStart: () -> Unit,
+    onScrub: (Long) -> Unit,
+    onScrubEnd: (Long) -> Unit,
+    onLock: () -> Unit,
+    onSheet: (PlayerSheet) -> Unit,
+    onScale: () -> Unit,
+) {
+    val engine = controller.engine ?: return
+    Box(Modifier.fillMaxSize()) {
+        // Top bar
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { activity.finish() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
+            Text(
+                controller.item?.title?.substringBeforeLast('.').orEmpty(),
+                Modifier.weight(1f),
+                color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
+                    .clickable { onSheet(PlayerSheet.DECODER) }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) { Text(engine.kind.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black) }
+            IconButton(onClick = { onSheet(PlayerSheet.AUDIO) }) { Icon(Icons.Rounded.Audiotrack, "Audio track", tint = Color.White) }
+            IconButton(onClick = { onSheet(PlayerSheet.SUBTITLES) }) { Icon(Icons.Rounded.Subtitles, "Subtitles", tint = Color.White) }
+            TextButton(onClick = { onSheet(PlayerSheet.SPEED) }) {
+                Text("${trimSpeed(state.speed)}x", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Centre transport
+        Row(
+            Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            RoundButton(Icons.Rounded.SkipPrevious, "Previous", 48.dp, enabled = true) { controller.prev() }
+            val playing = state.isPlaying || (state.playWhenReady && !state.ended)
+            RoundButton(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", 72.dp, emphasized = true) { onTogglePlay() }
+            RoundButton(Icons.Rounded.SkipNext, "Next", 48.dp, enabled = controller.hasNext()) { controller.next() }
+        }
+
+        // Bottom bar
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(formatDuration(position), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                SeekBar(
+                    position = position, buffered = buffered, duration = state.durationMs,
+                    onScrubStart = onScrubStart, onScrub = onScrub, onScrubEnd = onScrubEnd,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (showRemaining) "-" + formatDuration((state.durationMs - position).coerceAtLeast(0)) else formatDuration(state.durationMs),
+                    color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onToggleRemaining() }.padding(horizontal = 6.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onLock) { Icon(Icons.Rounded.LockOpen, "Lock", tint = Color.White) }
+                IconButton(onClick = onScale) { Icon(Icons.Rounded.AspectRatio, "Scale", tint = Color.White) }
+                IconButton(onClick = { activity.toggleRotation() }) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White) }
+                Spacer(Modifier.weight(1f))
+                if (activity.canPip()) {
+                    IconButton(onClick = { activity.enterPip() }) { Icon(Icons.Rounded.PictureInPictureAlt, "Picture in picture", tint = Color.White) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(
+    icon: ImageVector, label: String, size: androidx.compose.ui.unit.Dp,
+    enabled: Boolean = true, emphasized: Boolean = false, onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(size).clip(CircleShape)
+            .background(if (emphasized) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f), modifier = Modifier.size(size * 0.6f))
+    }
+}
+
+@Composable
+private fun Pill(content: @Composable () -> Unit) {
+    Row(
+        Modifier.background(Color.Black.copy(alpha = 0.66f), RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+@Composable
+private fun TapSeekRipple(tapSeek: TapSeek?) {
+    val alpha by animateFloatAsState(if (tapSeek != null) 1f else 0f, label = "ripple")
+    if (alpha == 0f && tapSeek == null) return
+    val side = tapSeek?.side ?: return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val left = side == Side.LEFT
+        Box(
+            Modifier
+                .align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(maxWidth * 0.36f)
+                .clip(
+                    if (left) RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
+                    else RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
+                )
+                .background(Color.White.copy(alpha = 0.10f * alpha)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(if (left) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Text("${tapSeek.totalSec} seconds", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudView(hud: Hud?, modifier: Modifier) {
+    when (hud) {
+        null -> {}
+        is Hud.Seek -> Column(
+            modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 22.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(formatDuration(hud.target), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            val sign = if (hud.delta >= 0) "+" else "-"
+            Text("[$sign${formatDuration(abs(hud.delta))}]", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+        }
+        is Hud.Brightness -> LevelHud(Icons.Rounded.BrightnessMedium, hud.value, modifier)
+        is Hud.Volume -> LevelHud(if (hud.value == 0f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, hud.value, modifier)
+        is Hud.Zoom -> Box(modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp)) {
+            Text("${(hud.value * 100).roundToInt()}%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier) {
+    Row(
+        modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.width(140.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("${(value * 100).roundToInt()}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.width(32.dp))
+    }
+}
+
+fun trimSpeed(s: Float): String = if (s % 1f == 0f) s.toInt().toString() else s.toString().trimEnd('0')
