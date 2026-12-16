@@ -35,6 +35,10 @@ import kotlinx.coroutines.flow.update
  * Primary engine: Media3 ExoPlayer on hardware MediaCodec decoders, drawing to a SurfaceView.
  * The Jellyfin FFmpeg extension adds the audio codecs phones lack (AC3, E-AC3, DTS, TrueHD, …).
  */
+private const val LATE_DROP_THRESHOLD_US = 200_000L
+private const val STALL_NANOS = 2_000_000_000L
+private const val RESYNC_GAP_NANOS = 6_000_000_000L
+
 @OptIn(UnstableApi::class)
 class ExoEngine(context: Context) : PlayerEngine {
     override val kind = EngineKind.EXO
@@ -51,10 +55,14 @@ class ExoEngine(context: Context) : PlayerEngine {
             // Device decoders first, FFmpeg for anything they can't handle.
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            // At 2x a heavy HEVC/H.264 file can outrun the hardware decoder. Let it skip
+            // late non-reference frames so video keeps up with audio instead of freezing.
+            .experimentalSetLateThresholdToDropDecoderInputUs(LATE_DROP_THRESHOLD_US)
         val extractors = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(true)
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+            .experimentalSetCodecsToParseWithinGopSampleDependencies(C.VIDEO_CODEC_FLAG_H264 or C.VIDEO_CODEC_FLAG_H265)
         // Local files: start almost instantly, keep a modest buffer.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 40_000, 400, 1_000)
@@ -77,6 +85,10 @@ class ExoEngine(context: Context) : PlayerEngine {
     }
 
     private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) lastFrameNanos = System.nanoTime()
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             _state.update {
                 it.copy(
@@ -116,8 +128,40 @@ class ExoEngine(context: Context) : PlayerEngine {
         }
     }
 
+    // ---- video stall watchdog -----------------------------------------------------------
+    // If audio keeps playing but no video frame has been shown for a while (decoder fell
+    // behind after a seek or at high speed), re-sync with a seek to the current position.
+    @Volatile private var lastFrameNanos = System.nanoTime()
+    private var lastResyncNanos = 0L
+    private var scrubbing = false
+    private var videoOutputEnabled = true
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val watchdog = object : Runnable {
+        override fun run() {
+            checkVideoStall()
+            mainHandler.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun hasVideo(): Boolean =
+        player.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+
+    private fun checkVideoStall() {
+        val now = System.nanoTime()
+        if (!player.isPlaying || scrubbing || !videoOutputEnabled || view == null) return
+        if (player.playbackState != Player.STATE_READY || !hasVideo()) return
+        if (now - lastFrameNanos < STALL_NANOS || now - lastResyncNanos < RESYNC_GAP_NANOS) return
+        lastResyncNanos = now
+        lastFrameNanos = now
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        player.seekTo(player.currentPosition)
+        player.setSeekParameters(SeekParameters.EXACT)
+    }
+
     init {
         player.addListener(listener)
+        player.setVideoFrameMetadataListener { _, _, _, _ -> lastFrameNanos = System.nanoTime() }
+        mainHandler.postDelayed(watchdog, 1_000)
     }
 
     private fun publishTracks(tracks: Tracks) {
@@ -136,14 +180,14 @@ class ExoEngine(context: Context) : PlayerEngine {
                             codecName(f.sampleMimeType),
                             f.channelCount.takeIf { it > 0 }?.let { ch -> if (ch == 6) "5.1" else if (ch == 8) "7.1" else "${ch}ch" },
                         ).distinct()
-                        audio += TrackInfo(id, parts.joinToString(" · ").ifBlank { "Track ${audio.size + 1}" }, group.isTrackSelected(ti))
+                        audio += TrackInfo(id, parts.joinToString(" · ").ifBlank { "Track ${audio.size + 1}" }, group.isTrackSelected(ti), f.language)
                     }
                     C.TRACK_TYPE_TEXT -> {
                         val parts = listOfNotNull(
                             f.label,
                             f.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } },
                         ).distinct()
-                        subs += TrackInfo(id, parts.joinToString(" · ").ifBlank { "Subtitle ${subs.size + 1}" }, group.isTrackSelected(ti))
+                        subs += TrackInfo(id, parts.joinToString(" · ").ifBlank { "Subtitle ${subs.size + 1}" }, group.isTrackSelected(ti), f.language)
                     }
                 }
             }
@@ -188,6 +232,14 @@ class ExoEngine(context: Context) : PlayerEngine {
         currentUri = uri
         externalSubs.clear()
         _state.value = EngineState(speed = _state.value.speed)
+        // Track choices are per video: drop the previous video's overrides, and start from
+        // the user's preferred audio language (the controller then restores this video's
+        // own saved choice, if any).
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredAudioLanguage(com.plaayoo.app.data.TrackMemory.preferredAudioLanguage)
+            .build()
         player.setMediaItem(MediaItem.Builder().setUri(uri).build(), startMs.coerceAtLeast(0))
         player.playWhenReady = playWhenReady
         player.prepare()
@@ -203,16 +255,22 @@ class ExoEngine(context: Context) : PlayerEngine {
     override fun bufferedPosition() = player.bufferedPosition
 
     override fun seekTo(ms: Long, exact: Boolean) {
-        if (!player.isScrubbingModeEnabled) {
-            player.setSeekParameters(if (exact) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
-        }
+        player.setSeekParameters(if (exact) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
         val d = player.duration
         player.seekTo(if (d == C.TIME_UNSET) ms.coerceAtLeast(0) else ms.coerceIn(0, d))
+        lastFrameNanos = System.nanoTime()
     }
 
+    /**
+     * Dragging the seek bar uses fast keyframe seeks; the final position is an exact seek.
+     * (ExoPlayer's experimental scrubbing mode is deliberately not used: it turns audio off
+     * while scrubbing and skips decoder flushes, which could leave the picture frozen behind
+     * the audio after the drag ended.)
+     */
     override fun setScrubbing(enabled: Boolean) {
-        player.setScrubbingModeEnabled(enabled)
-        if (!enabled) player.setSeekParameters(SeekParameters.EXACT)
+        scrubbing = enabled
+        player.setSeekParameters(if (enabled) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        lastFrameNanos = System.nanoTime()
     }
 
     override fun setSpeed(speed: Float) {
@@ -281,6 +339,7 @@ class ExoEngine(context: Context) : PlayerEngine {
     }
 
     override fun release() {
+        mainHandler.removeCallbacks(watchdog)
         player.removeListener(listener)
         view?.player = null
         view = null

@@ -12,6 +12,8 @@ import com.plaayoo.app.data.DecoderPref
 import com.plaayoo.app.data.MediaRepository
 import com.plaayoo.app.data.Prefs
 import com.plaayoo.app.data.ResumeStore
+import com.plaayoo.app.data.TrackMemory
+import com.plaayoo.app.data.matchTrack
 import com.plaayoo.app.data.extensionOf
 import com.plaayoo.app.data.formatDuration
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +67,7 @@ class PlayerController(private val context: Context, private val scope: Coroutin
                 val e = engine ?: return@collectLatest
                 if (st.failure != null) handleFailure(e, st.failure)
                 else if (st.ended) onEnded()
+                else restoreTracks(e, st)
             }
         }
         // Save progress every few seconds so a crash or a kill never loses your place.
@@ -108,6 +111,8 @@ class PlayerController(private val context: Context, private val scope: Coroutin
 
     private fun startEngine(kind: EngineKind, item: PlayItem, startMs: Long, playWhenReady: Boolean = true) {
         triedEngines += kind
+        audioRestored = false
+        subtitlesRestored = false
         val current = engine
         val reuse = current != null && current.kind == kind
         val e = if (reuse) current!! else {
@@ -152,6 +157,60 @@ class PlayerController(private val context: Context, private val scope: Coroutin
         val e = engine ?: return
         item?.let { ResumeStore.save(it.uri, e.state.value.durationMs, e.state.value.durationMs) }
         if (Prefs.current.autoPlayNext && index < playlist.lastIndex) next() else onFinished()
+    }
+
+    // ---- remembered audio / subtitle tracks ------------------------------------------
+
+    private var audioRestored = false
+    private var subtitlesRestored = false
+
+    /** Re-applies this video's saved track choices once its tracks are known. */
+    private fun restoreTracks(e: PlayerEngine, st: EngineState) {
+        val uri = item?.uri ?: return
+        if (audioRestored && subtitlesRestored) return
+        val saved = TrackMemory.get(uri)
+        if (saved == null) { audioRestored = true; subtitlesRestored = true; return }
+        if (!audioRestored && st.audioTracks.isNotEmpty()) {
+            audioRestored = true
+            saved.audio?.let { choice ->
+                matchTrack(st.audioTracks, choice, { it.label }, { it.language })
+                    ?.takeIf { !it.selected }?.let { e.selectAudio(it.id) }
+            }
+        }
+        if (!subtitlesRestored) {
+            when {
+                saved.subtitlesOff -> if (st.audioTracks.isNotEmpty() || st.subtitleTracks.isNotEmpty()) {
+                    subtitlesRestored = true
+                    if (!st.subtitlesOff) e.selectSubtitle(null)
+                }
+                saved.subtitle == null -> subtitlesRestored = true
+                st.subtitleTracks.isNotEmpty() -> {
+                    subtitlesRestored = true
+                    matchTrack(st.subtitleTracks, saved.subtitle, { it.label }, { it.language })
+                        ?.takeIf { !it.selected || st.subtitlesOff }?.let { e.selectSubtitle(it.id) }
+                }
+            }
+        }
+    }
+
+    fun selectAudio(track: TrackInfo) {
+        val e = engine ?: return
+        val uri = item?.uri ?: return
+        e.selectAudio(track.id)
+        val ordinal = e.state.value.audioTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        TrackMemory.saveAudio(uri, TrackMemory.Choice(ordinal, track.language, track.label))
+        // Language codes ("hi", "eng") become the default for other videos too.
+        track.language?.takeIf { it.length in 2..3 && it != "und" }?.let { TrackMemory.preferredAudioLanguage = it }
+    }
+
+    fun selectSubtitle(track: TrackInfo?) {
+        val e = engine ?: return
+        val uri = item?.uri ?: return
+        e.selectSubtitle(track?.id)
+        TrackMemory.saveSubtitle(uri, track?.let { t ->
+            val ordinal = e.state.value.subtitleTracks.indexOfFirst { it.id == t.id }.coerceAtLeast(0)
+            TrackMemory.Choice(ordinal, t.language, t.label)
+        })
     }
 
     fun hasNext() = index < playlist.lastIndex

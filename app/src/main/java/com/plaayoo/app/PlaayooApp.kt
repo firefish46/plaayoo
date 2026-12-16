@@ -9,6 +9,7 @@ import coil3.request.crossfade
 import com.plaayoo.app.data.MediaRepository
 import com.plaayoo.app.data.Prefs
 import com.plaayoo.app.data.ResumeStore
+import com.plaayoo.app.data.TrackMemory
 import com.plaayoo.app.data.VideoThumbFetcher
 import com.plaayoo.app.data.VideoThumbKeyer
 
@@ -18,6 +19,7 @@ class PlaayooApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         Prefs.init(this)
         ResumeStore.init(this)
+        TrackMemory.init(this)
         MediaRepository.init(this)
     }
 

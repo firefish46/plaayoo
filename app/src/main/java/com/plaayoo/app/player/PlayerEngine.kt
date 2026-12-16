@@ -11,7 +11,7 @@ enum class EngineKind(val label: String) { EXO("HW"), VLC_HW("VLC HW"), VLC_SW("
 enum class ScaleMode(val label: String) { FIT("Fit to screen"), CROP("Crop / fill"), STRETCH("Stretch") }
 
 @Immutable
-data class TrackInfo(val id: String, val label: String, val selected: Boolean)
+data class TrackInfo(val id: String, val label: String, val selected: Boolean, val language: String? = null)
 
 @Immutable
 data class EngineState(

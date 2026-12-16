@@ -265,12 +265,14 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                         // Top/bottom strips belong to the system (notification shade, home gesture).
                         val edge = 40.dp.toPx()
                         val inSystemZone = down.position.y < edge || down.position.y > size.height - edge
-                        while (true) {
+                        try { while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
                             if (pressed.size >= 2) {
-                                if (mode == DragMode.SEEK) { engine.setScrubbing(false); scrubbing = false }
+                                if (mode == DragMode.SEEK) {
+                                    engine.setScrubbing(false); engine.seekTo(target, exact = true); scrubbing = false
+                                }
                                 mode = DragMode.PINCH
                                 zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 4f)
                                 val maxX = ((zoom - 1f) * size.width / 2f).coerceAtLeast(0f)
@@ -308,7 +310,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                                     position = target
                                     hud = Hud.Seek(target, target - startPos)
                                     val now = System.nanoTime()
-                                    if (now - lastSeek > 50_000_000L) { engine.seekTo(target, exact = false); lastSeek = now }
+                                    if (now - lastSeek > 80_000_000L) { engine.seekTo(target, exact = false); lastSeek = now }
                                 }
                                 DragMode.BRIGHTNESS -> {
                                     val v = (start - acc.y / (size.height * 0.7f)).coerceIn(0f, 1f)
@@ -320,13 +322,15 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                                 }
                                 else -> {}
                             }
+                        } } finally {
+                            // Runs even if the gesture is cancelled, so a seek is never left half-done.
+                            if (mode == DragMode.SEEK) {
+                                engine.setScrubbing(false)
+                                engine.seekTo(target, exact = true)
+                                scrubbing = false
+                            }
+                            if (mode != DragMode.NONE) hud = null
                         }
-                        if (mode == DragMode.SEEK) {
-                            engine.seekTo(target, exact = true)
-                            engine.setScrubbing(false)
-                            scrubbing = false
-                        }
-                        if (mode != DragMode.NONE) hud = null
                     }
                 },
         )
@@ -358,7 +362,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                 onTogglePlay = { togglePlay() },
                 onScrubStart = { scrubbing = true; engine.setScrubbing(true); poke() },
                 onScrub = { ms -> position = ms; engine.seekTo(ms, exact = false) },
-                onScrubEnd = { ms -> position = ms; engine.seekTo(ms, exact = true); engine.setScrubbing(false); scrubbing = false; poke() },
+                onScrubEnd = { ms -> position = ms; engine.setScrubbing(false); engine.seekTo(ms, exact = true); scrubbing = false; poke() },
                 onLock = { locked = true; controlsVisible = false; lockHint = true },
                 onSheet = { sheet = it; poke() },
                 onScale = { zoom = 1f; pan = Offset.Zero; controller.cycleScale(); poke() },

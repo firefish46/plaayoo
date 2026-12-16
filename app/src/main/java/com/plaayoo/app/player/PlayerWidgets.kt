@@ -75,13 +75,19 @@ fun SeekBar(
                     dragFraction = (down.position.x / size.width).coerceIn(0f, 1f)
                     onScrubStart()
                     onScrub((dragFraction * duration).toLong())
-                    drag(down.id) { change ->
-                        change.consume()
-                        dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                        onScrub((dragFraction * duration).toLong())
+                    var lastScrub = System.nanoTime()
+                    try {
+                        drag(down.id) { change ->
+                            change.consume()
+                            dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                            val now = System.nanoTime()
+                            if (now - lastScrub > 80_000_000L) { onScrub((dragFraction * duration).toLong()); lastScrub = now }
+                        }
+                    } finally {
+                        // Also runs if the controls hide mid-drag, so scrubbing always ends cleanly.
+                        dragging = false
+                        onScrubEnd((dragFraction * duration).toLong())
                     }
-                    dragging = false
-                    onScrubEnd((dragFraction * duration).toLong())
                 }
             },
     ) {
@@ -118,14 +124,14 @@ fun PlayerSheets(
                     Title("Audio track")
                     if (state.audioTracks.isEmpty()) Empty("No audio tracks")
                     state.audioTracks.forEach { t ->
-                        RadioRow(t.label, t.selected) { engine.selectAudio(t.id); onDismiss() }
+                        RadioRow(t.label, t.selected) { controller.selectAudio(t); onDismiss() }
                     }
                 }
                 PlayerSheet.SUBTITLES -> {
                     Title("Subtitles")
-                    RadioRow("Off", state.subtitlesOff) { engine.selectSubtitle(null); onDismiss() }
+                    RadioRow("Off", state.subtitlesOff) { controller.selectSubtitle(null); onDismiss() }
                     state.subtitleTracks.forEach { t ->
-                        RadioRow(t.label, t.selected && !state.subtitlesOff) { engine.selectSubtitle(t.id); onDismiss() }
+                        RadioRow(t.label, t.selected && !state.subtitlesOff) { controller.selectSubtitle(t); onDismiss() }
                     }
                     SheetAction(Icons.Rounded.FileOpen, "Load subtitle file (SRT, ASS, VTT…)") {
                         onDismiss(); activity.pickSubtitleFile()

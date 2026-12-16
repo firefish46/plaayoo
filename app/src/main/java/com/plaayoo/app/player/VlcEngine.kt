@@ -77,13 +77,17 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
         _state.update { it.copy(videoWidth = (t.width * sar).toInt(), videoHeight = t.height) }
     }
 
+    /** VLC names tracks like "Track 2 - [Hindi]". */
+    private fun bracketLanguage(name: String?): String? =
+        name?.substringAfterLast('[', "")?.substringBefore(']')?.trim()?.ifEmpty { null }
+
     private fun publishTracks() {
         val audioSel = mp.audioTrack
         val audio = mp.audioTracks.orEmpty().filter { it.id >= 0 }
-            .map { TrackInfo(it.id.toString(), it.name ?: "Track ${it.id}", it.id == audioSel) }
+            .map { TrackInfo(it.id.toString(), it.name ?: "Track ${it.id}", it.id == audioSel, bracketLanguage(it.name)) }
         val spuSel = mp.spuTrack
         val subs = mp.spuTracks.orEmpty().filter { it.id >= 0 }
-            .map { TrackInfo(it.id.toString(), it.name ?: "Subtitle ${it.id}", it.id == spuSel) }
+            .map { TrackInfo(it.id.toString(), it.name ?: "Subtitle ${it.id}", it.id == spuSel, bracketLanguage(it.name)) }
         _state.update {
             it.copy(
                 audioTracks = audio, subtitleTracks = subs, subtitlesOff = spuSel < 0,
@@ -126,6 +130,9 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
                 else -> Media(libVlc, uri)
             }
             media.setHWDecoderEnabled(hardware, false)
+            com.plaayoo.app.data.TrackMemory.preferredAudioLanguage
+                ?.takeIf { it.length in 2..3 }
+                ?.let { media.addOption(":audio-language=$it") }
             if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
             if (!playWhenReady) media.addOption(":start-paused")
             mp.media = media
