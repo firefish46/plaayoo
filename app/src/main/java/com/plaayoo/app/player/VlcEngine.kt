@@ -58,6 +58,10 @@ class VlcEngine(context: Context, private val hardware: Boolean, subtitleStyle: 
         mp.setEventListener { e ->
             if (released) return@setEventListener
             when (e.type) {
+                MediaPlayer.Event.Playing, MediaPlayer.Event.Paused, MediaPlayer.Event.TimeChanged,
+                MediaPlayer.Event.LengthChanged, MediaPlayer.Event.Vout, MediaPlayer.Event.ESAdded -> markStarted()
+            }
+            when (e.type) {
                 MediaPlayer.Event.Playing -> _state.update { it.copy(isPlaying = true, playWhenReady = true, buffering = false, ended = false) }
                 MediaPlayer.Event.Paused -> _state.update { it.copy(isPlaying = false, playWhenReady = false) }
                 MediaPlayer.Event.Stopped -> _state.update { it.copy(isPlaying = false) }
@@ -163,6 +167,9 @@ class VlcEngine(context: Context, private val hardware: Boolean, subtitleStyle: 
             mp.media = media
             media.release()
             hasMedia = true
+            started = false
+            handler.removeCallbacks(startWatchdog)
+            handler.postDelayed(startWatchdog, 10_000)
             lastTime = startMs
             mp.play()
             if (_state.value.speed != 1f) mp.rate = _state.value.speed
@@ -252,12 +259,37 @@ class VlcEngine(context: Context, private val hardware: Boolean, subtitleStyle: 
     override fun release() {
         if (released) return
         released = true
+        handler.removeCallbacks(startWatchdog)
         mp.setEventListener(null)
-        mp.stop()
         if (attached) mp.detachViews()
-        mp.release()
-        libVlc.release()
-        pfd?.close()
+        val fd = pfd
         pfd = null
+        // stop()/release() wait for VLC's decoder threads. On some phones a hung hardware
+        // decoder never returns, so this must not run on the main thread (it froze the app).
+        RELEASER.execute {
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+            runCatching { libVlc.release() }
+            runCatching { fd?.close() }
+        }
+    }
+
+    // ---- start-up watchdog ------------------------------------------------------------
+    // Some devices' hardware decoders hang VLC before it ever starts. If nothing happens
+    // within a few seconds, report a failure so the controller moves to the next decoder.
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var started = false
+    private val startWatchdog = Runnable {
+        if (!started && !released) _state.update { it.copy(failure = "VLC didn't respond") }
+    }
+
+    private fun markStarted() {
+        if (!started) { started = true; handler.removeCallbacks(startWatchdog) }
+    }
+
+    companion object {
+        private val RELEASER = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "vlc-release").apply { isDaemon = true }
+        }
     }
 }

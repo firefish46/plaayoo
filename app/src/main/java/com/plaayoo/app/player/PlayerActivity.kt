@@ -45,6 +45,17 @@ class PlayerActivity : ComponentActivity() {
         hideSystemBars()
         volumeControlStream = AudioManager.STREAM_MUSIC
 
+        // The player has its own task (for picture-in-picture). Reopened from Recents there is
+        // nothing beneath it, so Back would leave the app: go to the library instead.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (fromApp && isTaskRoot) {
+                    startActivity(Intent(this@PlayerActivity, com.plaayoo.app.MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                finish()
+            }
+        })
         controller = PlaybackHolder.obtain(this)
         controller.onFinished = { finish() }
         handleIntent(intent)
@@ -62,7 +73,11 @@ class PlayerActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** Opened from inside plaayoo (library, network, notification), not by another app. */
+    private var fromApp = false
+
     private fun handleIntent(intent: Intent) {
+        fromApp = intent.getBooleanExtra(EXTRA_FROM_APP, false) || intent.action == ACTION_RESUME
         // Reopened from the media notification: keep playing what's already playing.
         if (intent.action == ACTION_RESUME) {
             if (controller.item == null) finish()
@@ -242,11 +257,13 @@ class PlayerActivity : ComponentActivity() {
         const val ACTION_RESUME = "com.plaayoo.app.action.RESUME"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ENGINE = "engine"
+        private const val EXTRA_FROM_APP = "fromApp"
 
         fun intent(context: Context, uri: Uri, title: String?, engine: EngineKind?): Intent =
             Intent(context, PlayerActivity::class.java)
                 .setData(uri)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_ENGINE, engine?.name)
+                .putExtra(EXTRA_FROM_APP, true)
     }
 }

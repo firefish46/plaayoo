@@ -51,7 +51,9 @@ class PlayerController(private val context: Context) {
         private set
     var index by mutableIntStateOf(0)
         private set
-    var scaleMode by mutableStateOf(ScaleMode.FIT)
+    var scaleMode by mutableStateOf(
+        runCatching { ScaleMode.valueOf(Prefs.current.scaleMode) }.getOrDefault(ScaleMode.FIT)
+    )
         private set
     /** Short message shown at the top of the player ("Switched to VLC", "Crop"…). */
     var notice by mutableStateOf<Notice?>(null)
@@ -108,7 +110,7 @@ class PlayerController(private val context: Context) {
         item = next
         fatalError = null
         triedEngines.clear()
-        subtitleDelayMs = 0
+        subtitleDelayMs = TrackMemory.subtitleDelay(next.uri)
         abJob?.cancel(); abStart = null; abEnd = null
         val start = startOverride ?: if (Prefs.current.resume) ResumeStore.resumePosition(next.uri) else 0L
         resumedAt = start.takeIf { it > 0 }
@@ -118,13 +120,15 @@ class PlayerController(private val context: Context) {
 
     private fun initialEngine(item: PlayItem): EngineKind {
         if (item.uri.scheme?.lowercase() in VLC_ONLY_SCHEMES) {
-            return if (Prefs.current.decoder == DecoderPref.VLC_SW) EngineKind.VLC_SW else EngineKind.VLC_HW
+            return if (Prefs.current.decoder == DecoderPref.VLC_HW) EngineKind.VLC_HW else EngineKind.VLC_SW
         }
         return initialEngineForFile(item)
     }
 
     private fun initialEngineForFile(item: PlayItem): EngineKind = when (Prefs.current.decoder) {
-        DecoderPref.AUTO -> if (extensionOf(item.title) in VLC_ONLY_EXTENSIONS) EngineKind.VLC_HW else EngineKind.EXO
+        // Formats ExoPlayer can't open are old codecs phones don't decode in hardware anyway:
+        // VLC's software decoder is the reliable choice (VLC HW hangs on some devices).
+        DecoderPref.AUTO -> if (extensionOf(item.title) in VLC_ONLY_EXTENSIONS) EngineKind.VLC_SW else EngineKind.EXO
         DecoderPref.HW -> EngineKind.EXO
         DecoderPref.VLC_HW -> EngineKind.VLC_HW
         DecoderPref.VLC_SW -> EngineKind.VLC_SW
@@ -198,6 +202,7 @@ class PlayerController(private val context: Context) {
     fun setSubtitleDelay(ms: Long) {
         subtitleDelayMs = ms.coerceIn(-60_000, 60_000)
         engine?.setSubtitleDelay(subtitleDelayMs)
+        item?.let { TrackMemory.saveSubtitleDelay(it.uri, subtitleDelayMs) }
     }
 
     // ---- A-B repeat -----------------------------------------------------------------------
@@ -293,7 +298,7 @@ class PlayerController(private val context: Context) {
     private fun handleFailure(e: PlayerEngine, reason: String) {
         val it = item ?: return
         val pos = e.currentPosition()
-        val next = listOf(EngineKind.VLC_HW, EngineKind.VLC_SW, EngineKind.EXO).firstOrNull { k -> k !in triedEngines }
+        val next = listOf(EngineKind.VLC_SW, EngineKind.VLC_HW, EngineKind.EXO).firstOrNull { k -> k !in triedEngines }
         if (next != null) {
             show(if (next == EngineKind.EXO) "Retrying with ExoPlayer" else "Switched to ${next.label} decoder")
             startEngine(next, it, pos)
@@ -338,6 +343,12 @@ class PlayerController(private val context: Context) {
                     if (!st.subtitlesOff) e.selectSubtitle(null)
                 }
                 saved.subtitle == null -> subtitlesRestored = true
+                // An external subtitle appears only after it's re-attached: wait for it by name
+                // instead of falling back to some other (embedded) track.
+                saved.subtitle.external -> st.subtitleTracks.firstOrNull { it.label == saved.subtitle.label }?.let { t ->
+                    subtitlesRestored = true
+                    if (!t.selected || st.subtitlesOff) e.selectSubtitle(t.id)
+                }
                 st.subtitleTracks.isNotEmpty() -> {
                     subtitlesRestored = true
                     matchTrack(st.subtitleTracks, saved.subtitle, { it.label }, { it.language })
@@ -365,10 +376,15 @@ class PlayerController(private val context: Context) {
         val uri = item?.uri ?: return
         e.addExternalSubtitle(subtitle)
         TrackMemory.addExternalSubtitle(uri, subtitle)
-        // A newly added subtitle should be visible, even if subtitles were turned off before.
-        TrackMemory.saveSubtitle(uri, TrackMemory.Choice(Int.MAX_VALUE, null, ""))
+        // Remember it as the chosen subtitle, by the name the engine shows for it.
+        val label = subtitleLabel(subtitle)
+        TrackMemory.saveSubtitle(uri, TrackMemory.Choice(-1, null, label, external = true))
         subtitlesRestored = true
     }
+
+    /** The label ExoPlayer gives an external subtitle: its file name without extension. */
+    private fun subtitleLabel(sub: android.net.Uri): String =
+        (sub.lastPathSegment?.substringAfterLast('/') ?: "").substringBeforeLast('.')
 
     fun selectAudio(track: TrackInfo) {
         val e = engine ?: return
@@ -384,9 +400,10 @@ class PlayerController(private val context: Context) {
         val e = engine ?: return
         val uri = item?.uri ?: return
         e.selectSubtitle(track?.id)
+        val externalLabels = TrackMemory.externalSubtitles(uri).map(::subtitleLabel).toSet()
         TrackMemory.saveSubtitle(uri, track?.let { t ->
             val ordinal = e.state.value.subtitleTracks.indexOfFirst { it.id == t.id }.coerceAtLeast(0)
-            TrackMemory.Choice(ordinal, t.language, t.label)
+            TrackMemory.Choice(ordinal, t.language, t.label, external = t.label in externalLabels)
         })
     }
 
@@ -436,6 +453,7 @@ class PlayerController(private val context: Context) {
 
     fun cycleScale() {
         scaleMode = ScaleMode.entries[(scaleMode.ordinal + 1) % ScaleMode.entries.size]
+        Prefs.update { it.copy(scaleMode = scaleMode.name) }
         engine?.setScaleMode(scaleMode)
         show(scaleMode.label)
     }

@@ -22,6 +22,8 @@ import com.plaayoo.app.ui.library.SearchScreen
 import com.plaayoo.app.ui.library.SettingsScreen
 import com.plaayoo.app.ui.library.VideosScreen
 import com.plaayoo.app.ui.theme.PlaayooTheme
+import com.plaayoo.app.ui.theme.blurBehindSheets
+import androidx.compose.foundation.layout.fillMaxSize
 import com.plaayoo.app.ui.network.BrowseScreen
 import com.plaayoo.app.ui.network.NetworkScreen
 
@@ -35,6 +37,9 @@ class MainActivity : ComponentActivity() {
             PlaayooTheme {
                 PermissionGate {
                     val nav = rememberNavController()
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().blurBehindSheets()
+                    ) {
                     NavHost(
                         navController = nav,
                         startDestination = "folders",
@@ -83,6 +88,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenFolder = { child, title -> nav.navigate("browse?u=${Uri.encode(child.toString())}&t=${Uri.encode(title)}") },
                             )
                         }
+                    }
                     }
                 }
             }

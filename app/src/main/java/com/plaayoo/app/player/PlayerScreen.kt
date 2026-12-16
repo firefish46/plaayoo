@@ -429,7 +429,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                 Spacer(Modifier.height(12.dp))
                 Row {
                     TextButton(onClick = { controller.switchEngine(EngineKind.VLC_SW) }) { Text("Try software decoder") }
-                    TextButton(onClick = { activity.finish() }) { Text("Close") }
+                    TextButton(onClick = { activity.onBackPressedDispatcher.onBackPressed() }) { Text("Close") }
                 }
             }
         }
@@ -471,7 +471,7 @@ private fun Controls(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { activity.finish() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
+            IconButton(onClick = { activity.onBackPressedDispatcher.onBackPressed() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
             Text(
                 controller.item?.title?.substringBeforeLast('.').orEmpty(),
                 Modifier.weight(1f),

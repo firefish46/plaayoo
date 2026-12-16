@@ -44,6 +44,8 @@ data class Settings(
     val osPassword: String = "",
     /** OpenSubtitles language codes to search, e.g. "en", "bn". */
     val subLanguages: Set<String> = defaultSubLanguages(),
+    /** Last fit/crop/stretch choice (name of player.ScaleMode). */
+    val scaleMode: String = "FIT",
 )
 
 fun defaultSubLanguages(): Set<String> =
@@ -94,6 +96,7 @@ object Prefs {
         osApiKey = sp.getString("osKey", "") ?: "",
         osUser = sp.getString("osUser", "") ?: "",
         osPassword = sp.getString("osPass", "") ?: "",
+        scaleMode = sp.getString("scale", "FIT") ?: "FIT",
         subLanguages = sp.getStringSet("subLangs", null)?.toSet()?.takeIf { it.isNotEmpty() } ?: defaultSubLanguages(),
     )
 
@@ -125,6 +128,7 @@ object Prefs {
             .putString("osUser", s.osUser.trim())
             .putString("osPass", s.osPassword)
             .putStringSet("subLangs", s.subLanguages)
+            .putString("scale", s.scaleMode)
             .apply()
     }
 }

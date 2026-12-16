@@ -11,7 +11,7 @@ import org.json.JSONObject
  * engine-independently: label, language and position in the list.
  */
 object TrackMemory {
-    data class Choice(val ordinal: Int, val language: String?, val label: String)
+    data class Choice(val ordinal: Int, val language: String?, val label: String, val external: Boolean = false)
     data class Saved(val audio: Choice?, val subtitle: Choice?, val subtitlesOff: Boolean)
 
     private lateinit var sp: SharedPreferences
@@ -44,7 +44,7 @@ object TrackMemory {
         else { it.put("s", choice.toJson()); it.put("off", false) }
     }
 
-    fun forget(uri: Uri) = sp.edit().remove(uri.toString()).remove("ext:$uri").apply()
+    fun forget(uri: Uri) = sp.edit().remove(uri.toString()).remove("ext:$uri").remove("delay:$uri").apply()
 
     /** Subtitle files the user added to a video (picked or downloaded), re-attached on reopen. */
     fun externalSubtitles(uri: Uri): List<Uri> =
@@ -61,8 +61,15 @@ object TrackMemory {
         sp.edit().putString(uri.toString(), o.toString()).apply()
     }
 
-    private fun Choice.toJson() = JSONObject().put("i", ordinal).put("l", language ?: "").put("n", label)
-    private fun JSONObject.toChoice() = Choice(optInt("i", 0), optString("l").ifEmpty { null }, optString("n"))
+    private fun Choice.toJson() = JSONObject().put("i", ordinal).put("l", language ?: "").put("n", label).put("x", external)
+    private fun JSONObject.toChoice() = Choice(optInt("i", 0), optString("l").ifEmpty { null }, optString("n"), optBoolean("x", false))
+
+    /** Subtitle delay chosen for this video, in ms. */
+    fun subtitleDelay(uri: Uri): Long = sp.getLong("delay:$uri", 0L)
+
+    fun saveSubtitleDelay(uri: Uri, ms: Long) {
+        if (ms == 0L) sp.edit().remove("delay:$uri").apply() else sp.edit().putLong("delay:$uri", ms).apply()
+    }
 }
 
 /**
