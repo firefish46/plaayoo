@@ -28,7 +28,14 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val controller = PlaybackHolder.controller ?: run { stopSelf(); return }
+        val controller = PlaybackHolder.controller ?: run {
+            // Started by a headset/Bluetooth play button after the app was closed: there's
+            // nothing to resume. Android requires startForeground() before stopping a service
+            // started with startForegroundService(), or the app crashes.
+            startForegroundBriefly()
+            stopSelf()
+            return
+        }
         val player = EngineSessionPlayer(controller).also { it.addListener(playingListener) }
         sessionPlayer = player
         val open = PendingIntent.getActivity(
@@ -40,6 +47,28 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    private fun startForegroundBriefly() {
+        val channel = "playback"
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(channel) == null) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(channel, "Playback", android.app.NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val n = androidx.core.app.NotificationCompat.Builder(this, channel)
+            .setSmallIcon(com.plaayoo.app.R.drawable.ic_launcher_foreground)
+            .setContentTitle("plaayoo")
+            .setSilent(true)
+            .build()
+        runCatching {
+            androidx.core.app.ServiceCompat.startForeground(
+                this, 1002, n,
+                if (android.os.Build.VERSION.SDK_INT >= 29) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+            )
+            androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+    }
 
     /** Swiping the app away from recents while paused ends playback; while playing it continues. */
     override fun onTaskRemoved(rootIntent: Intent?) {

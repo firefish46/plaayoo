@@ -22,6 +22,8 @@ import com.plaayoo.app.ui.library.SearchScreen
 import com.plaayoo.app.ui.library.SettingsScreen
 import com.plaayoo.app.ui.library.VideosScreen
 import com.plaayoo.app.ui.theme.PlaayooTheme
+import com.plaayoo.app.ui.network.BrowseScreen
+import com.plaayoo.app.ui.network.NetworkScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenFolder = { nav.navigate("folder/${Uri.encode(it)}") },
                                 onSearch = { nav.navigate("search") },
                                 onSettings = { nav.navigate("settings") },
+                                onNetwork = { nav.navigate("network") },
                             )
                         }
                         composable(
@@ -59,6 +62,27 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("search") { SearchScreen(onBack = { nav.popBackStack() }) }
                         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+                        composable("network") {
+                            NetworkScreen(
+                                onBack = { nav.popBackStack() },
+                                onBrowse = { uri, title -> nav.navigate("browse?u=${Uri.encode(uri.toString())}&t=${Uri.encode(title)}") },
+                            )
+                        }
+                        composable(
+                            "browse?u={u}&t={t}",
+                            arguments = listOf(
+                                navArgument("u") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("t") { type = NavType.StringType; defaultValue = "" },
+                            ),
+                        ) { entry ->
+                            val u = Uri.parse(entry.arguments?.getString("u").orEmpty())
+                            BrowseScreen(
+                                uri = u,
+                                title = entry.arguments?.getString("t").orEmpty(),
+                                onBack = { nav.popBackStack() },
+                                onOpenFolder = { child, title -> nav.navigate("browse?u=${Uri.encode(child.toString())}&t=${Uri.encode(title)}") },
+                            )
+                        }
                     }
                 }
             }

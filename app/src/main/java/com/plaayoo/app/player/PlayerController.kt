@@ -13,6 +13,9 @@ import com.plaayoo.app.data.MediaRepository
 import com.plaayoo.app.data.Prefs
 import com.plaayoo.app.data.ResumeStore
 import com.plaayoo.app.data.TrackMemory
+import com.plaayoo.app.data.NetworkStore
+import com.plaayoo.app.data.VLC_ONLY_SCHEMES
+import com.plaayoo.app.data.titleForUrl
 import com.plaayoo.app.data.matchTrack
 import com.plaayoo.app.data.extensionOf
 import com.plaayoo.app.data.formatDuration
@@ -110,7 +113,14 @@ class PlayerController(private val context: Context) {
         startEngine(kind, next, start)
     }
 
-    private fun initialEngine(item: PlayItem): EngineKind = when (Prefs.current.decoder) {
+    private fun initialEngine(item: PlayItem): EngineKind {
+        if (item.uri.scheme?.lowercase() in VLC_ONLY_SCHEMES) {
+            return if (Prefs.current.decoder == DecoderPref.VLC_SW) EngineKind.VLC_SW else EngineKind.VLC_HW
+        }
+        return initialEngineForFile(item)
+    }
+
+    private fun initialEngineForFile(item: PlayItem): EngineKind = when (Prefs.current.decoder) {
         DecoderPref.AUTO -> if (extensionOf(item.title) in VLC_ONLY_EXTENSIONS) EngineKind.VLC_HW else EngineKind.EXO
         DecoderPref.HW -> EngineKind.EXO
         DecoderPref.VLC_HW -> EngineKind.VLC_HW
@@ -133,7 +143,8 @@ class PlayerController(private val context: Context) {
         e.setEqualizer(Prefs.current.equalizer)
         e.setSubtitleStyle(Prefs.current.subtitleStyle)
         e.setSubtitleDelay(subtitleDelayMs)
-        e.load(item.uri, startMs, playWhenReady)
+        // Saved SMB/FTP logins are added only here, so they never end up in history or resume data.
+        e.load(NetworkStore.withCredentials(item.uri), startMs, playWhenReady)
         if (speed != 1f) e.setSpeed(speed)
     }
 
@@ -457,6 +468,7 @@ class PlayerController(private val context: Context) {
                 }
             }
         }
+        if (uri.scheme != "file") return titleForUrl(uri)
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
     }
 }

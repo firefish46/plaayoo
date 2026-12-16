@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -58,7 +59,7 @@ import com.plaayoo.app.data.sortFolders
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
+fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onNetwork: () -> Unit) {
     val ctx = LocalContext.current
     val lib by MediaRepository.library.collectAsStateWithLifecycle()
     val settings by Prefs.settings.collectAsStateWithLifecycle()
@@ -88,6 +89,7 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
                 },
                 actions = {
                     IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "Search") }
+                    IconButton(onClick = onNetwork) { Icon(Icons.Rounded.Lan, "Network") }
                     IconButton(onClick = { Prefs.update { it.copy(gridView = !it.gridView) } }) {
                         Icon(if (settings.gridView) Icons.Rounded.ViewList else Icons.Rounded.GridView, "Toggle layout")
                     }

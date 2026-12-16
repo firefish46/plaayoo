@@ -20,6 +20,7 @@ class PlaayooApp : Application(), SingletonImageLoader.Factory {
         Prefs.init(this)
         ResumeStore.init(this)
         TrackMemory.init(this)
+        com.plaayoo.app.data.NetworkStore.init(this)
         MediaRepository.init(this)
     }
 

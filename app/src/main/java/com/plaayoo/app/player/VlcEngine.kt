@@ -150,7 +150,7 @@ class VlcEngine(context: Context, private val hardware: Boolean, subtitleStyle: 
                     if (fd != null) Media(libVlc, fd.fileDescriptor) else Media(libVlc, uri)
                 }
                 "file" -> Media(libVlc, uri.path ?: uri.toString())
-                else -> Media(libVlc, uri)
+                else -> Media(libVlc, uri).also { it.addOption(":network-caching=1500") }
             }
             media.setHWDecoderEnabled(hardware, false)
             com.plaayoo.app.data.TrackMemory.preferredAudioLanguage

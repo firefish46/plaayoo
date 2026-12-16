@@ -17,13 +17,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
  * Presents whichever engine is active (ExoPlayer or VLC) as a Media3 [Player], so one media
  * session drives the notification, lock screen, Bluetooth and headset buttons for both.
  */
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, kotlinx.coroutines.FlowPreview::class)
 class EngineSessionPlayer(private val controller: PlayerController) : SimpleBasePlayer(Looper.getMainLooper()) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -32,7 +35,13 @@ class EngineSessionPlayer(private val controller: PlayerController) : SimpleBase
         scope.launch {
             snapshotFlow { Triple(controller.engine, controller.item, controller.playlist) }.collectLatest { (e, _, _) ->
                 invalidateState()
-                e?.state?.collect { invalidateState() }
+                // Only what the notification/lock screen shows; buffering flickers and track
+                // changes would otherwise re-post the notification many times a second.
+                e?.state
+                    ?.map { s -> listOf(s.playWhenReady, s.ended, s.durationMs <= 0, s.durationMs, s.speed) }
+                    ?.distinctUntilChanged()
+                    ?.debounce(150)
+                    ?.collect { invalidateState() }
             }
         }
     }
@@ -76,9 +85,10 @@ class EngineSessionPlayer(private val controller: PlayerController) : SimpleBase
         if (items.isEmpty() || st == null || e == null) {
             return builder.setPlaybackState(STATE_IDLE).setPlayWhenReady(false, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build()
         }
+        // Brief rebuffers aren't shown: they'd only make the notification flicker.
         val playbackState = when {
             st.ended -> STATE_ENDED
-            st.buffering && !st.isPlaying -> STATE_BUFFERING
+            st.durationMs <= 0 -> STATE_BUFFERING
             else -> STATE_READY
         }
         return builder

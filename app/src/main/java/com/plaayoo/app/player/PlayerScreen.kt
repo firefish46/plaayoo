@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -375,7 +379,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         }
 
         // ---------- Lock ----------
-        AnimatedVisibility(locked && lockHint, Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(locked && lockHint, Modifier.align(Alignment.CenterStart).windowInsetsPadding(controlInsets()).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                     .clickable { locked = false; lockHint = false; controlsVisible = true; poke() },
@@ -391,7 +395,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         val resumeLabel = controller.resumeLabel()
         AnimatedVisibility(
             resumeLabel != null && !locked,
-            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 16.dp, bottom = 112.dp),
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(controlInsets()).padding(start = 16.dp, bottom = 112.dp),
             enter = fadeIn(), exit = fadeOut(),
         ) {
             Pill {
@@ -453,7 +457,7 @@ private fun Controls(
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
-                .windowInsetsPadding(WindowInsets.displayCutout)
+                .windowInsetsPadding(controlInsets())
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -494,7 +498,7 @@ private fun Controls(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                .windowInsetsPadding(WindowInsets.displayCutout)
+                .windowInsetsPadding(controlInsets())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -628,5 +632,14 @@ private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier, max: F
         )
     }
 }
+
+/**
+ * Keep controls clear of the camera cutout and of where the navigation bar sits — even while
+ * it's hidden: with 3-button navigation in landscape, that strip may not pass touches to the app.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun controlInsets(): WindowInsets =
+    WindowInsets.displayCutout.union(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
 
 fun trimSpeed(s: Float): String = if (s % 1f == 0f) s.toInt().toString() else s.toString().trimEnd('0')

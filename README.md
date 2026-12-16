@@ -9,7 +9,8 @@ gestures, an MX Player-style folder library, and VLC-level format support.
 - Every video on the device, grouped by folder. One MediaStore query, so no slow file walking.
 - List or grid view. Sort by name (natural order: "Ep 2" comes before "Ep 10"), date, size or length.
 - NEW badges, a watch-progress bar on each thumbnail, search, and a "continue last video" button.
-- Long-press a video for: play, play with the VLC software decoder, share, details.
+- Long-press a video to play it (normal or VLC software decoder), share, rename, delete it or view details.
+- Long-press a folder to hide it. Hidden folders can be shown again in Settings.
 
 **Player gestures**
 | Gesture | Action |
@@ -23,9 +24,30 @@ gestures, an MX Player-style folder library, and VLC-level format support.
 | Pinch | Zoom 50 % to 400 %, pan while zoomed |
 
 **Controls:** lock screen, fit / crop / stretch, rotate, picture-in-picture,
-previous / next in folder, auto-play next, speed 0.25× to 4×, audio track picker,
-subtitle picker plus external SRT / ASS / VTT files, resume where you left off.
-plaayoo also appears in "Open with" for video files from other apps.
+previous / next in folder, auto-play next, speed 0.25× to 4×, resume where you left off.
+plaayoo also appears in "Open with" for video files and links from other apps.
+
+**Audio and subtitles**
+- plaayoo remembers your audio and subtitle track for each video. The last audio language
+  you picked becomes the default for other videos.
+- Volume boost up to 200 %: swipe up past 100 % on the right side, or use the slider in
+  the **⋮** menu.
+- 5-band equalizer with presets.
+- Subtitles: size, colour, an optional dark box behind the text, and a delay in 0.1 s steps.
+- External SRT, ASS and VTT subtitle files.
+
+**More (⋮ menu)**
+- **Background play:** audio keeps playing with the screen off or in another app, with
+  notification, lock-screen and headset controls. Back still stops playback.
+- **A-B repeat:** loop part of a video. The loop shows as markers on the seek bar.
+- **Sleep timer:** 15, 30, 45 or 60 minutes, or the end of the current video.
+
+**Network** (the network icon on the home screen)
+- Stream URLs: http(s), HLS (.m3u8), DASH (.mpd), RTSP, RTMP and others, with a list of
+  recent streams.
+- SMB shared folders and DLNA/UPnP media servers are found automatically on your Wi-Fi.
+  You can also type a server address to browse it. Shares that need a login show a
+  sign-in sheet; tick "Remember" to save the login on the device.
 
 ## Engine: why it plays everything
 
@@ -69,8 +91,8 @@ app/src/main/java/com/plaayoo/app/
 ```
 
 ## Roadmap
-Background audio playback (MediaSession service), volume boost above 100 %, A-B repeat,
-equalizer, network streams and SMB/DLNA, a hidden-folders list, and deleting or renaming files.
+Chromecast, playlists and favourites, a gesture-settings screen, audio-delay adjustment,
+and thumbnail previews while seeking.
 
 ## Licences
 ExoPlayer/Media3 (Apache 2.0). libVLC (LGPL 2.1+) and FFmpeg (LGPL) are linked dynamically.
