@@ -152,8 +152,9 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
             delay(if (controlsVisible) 100 else 500)
         }
     }
-    LaunchedEffect(controlsVisible, interaction, st.isPlaying, sheet, scrubbing) {
-        if (controlsVisible && st.isPlaying && sheet == null && !scrubbing) {
+    // Keyed on playWhenReady (not isPlaying), so brief rebuffers don't keep restarting the timer.
+    LaunchedEffect(controlsVisible, interaction, st.playWhenReady, st.ended, sheet, scrubbing) {
+        if (controlsVisible && st.playWhenReady && !st.ended && sheet == null && !scrubbing) {
             delay(3_500); controlsVisible = false
         }
     }

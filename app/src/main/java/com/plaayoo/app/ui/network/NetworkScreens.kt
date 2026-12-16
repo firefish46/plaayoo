@@ -53,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -242,18 +243,31 @@ fun BrowseScreen(uri: Uri, title: String, onBack: () -> Unit, onOpenFolder: (Uri
         var user by remember(req) { mutableStateOf(req.defaultUser) }
         var pass by remember(req) { mutableStateOf("") }
         var remember by remember(req) { mutableStateOf(true) }
-        ModalBottomSheet(onDismissRequest = { browser.cancelLogin() }) {
+        val passwordFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val userFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        // Open with the keyboard ready: user name if empty, otherwise straight to the password.
+        LaunchedEffect(req) { if (req.defaultUser.isEmpty()) userFocus.requestFocus() else passwordFocus.requestFocus() }
+        ModalBottomSheet(
+            onDismissRequest = { browser.cancelLogin() },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
             Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
                 Text(req.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (req.text.isNotBlank()) Text(req.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(user, { user = it }, label = { Text("User name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    user, { user = it }, label = { Text("User name") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+                )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     pass, { pass = it }, label = { Text("Password") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { browser.login(user, pass, remember) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(remember, { remember = it })
