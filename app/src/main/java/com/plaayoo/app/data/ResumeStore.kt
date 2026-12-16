@@ -37,9 +37,11 @@ object ResumeStore {
         // Within the last 3% (or 5 s): treat as finished and start from the beginning next time.
         val finished = positionMs >= durationMs - maxOf(5_000L, durationMs / 33)
         val pos = if (finished) durationMs else positionMs.coerceAtLeast(0)
+        val recent = (listOf(uri.toString()) + recentRaw().filter { it != uri.toString() }).take(20)
         sp.edit()
             .putString(key(uri), "$pos:$durationMs")
             .putString("__last", uri.toString())
+            .putString("__recent", recent.joinToString("\n"))
             .apply()
         _version.value++
     }
@@ -49,8 +51,14 @@ object ResumeStore {
         return if (pos >= dur || pos < 3_000) 0L else pos
     }
 
+    private fun recentRaw(): List<String> = sp.getString("__recent", null)?.split('\n')?.filter { it.isNotBlank() }
+        ?: listOfNotNull(sp.getString("__last", null))
+
+    /** Most recently played first. */
+    fun recent(): List<Uri> = recentRaw().map(Uri::parse)
+
     fun forget(uri: Uri) {
-        sp.edit().remove(key(uri)).apply()
+        sp.edit().remove(key(uri)).putString("__recent", recentRaw().filter { it != uri.toString() }.joinToString("\n")).apply()
         _version.value++
     }
 

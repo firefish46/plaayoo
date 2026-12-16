@@ -1,5 +1,6 @@
 package com.plaayoo.app.ui.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,7 +25,7 @@ import com.plaayoo.app.data.Prefs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onNetwork: () -> Unit) {
     val s by Prefs.settings.collectAsStateWithLifecycle()
     val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -93,6 +94,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "  (change them in the player's download sheet)",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+            Header("Experimental")
+            androidx.compose.material3.ListItem(
+                modifier = Modifier.clickable(onClick = onNetwork),
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                headlineContent = { Text("Network streams & shares") },
+                supportingContent = { Text("Play stream URLs and videos on SMB shares or DLNA servers (beta)") },
+                trailingContent = { Text("Open", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) },
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 

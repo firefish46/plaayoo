@@ -56,64 +56,65 @@ import com.plaayoo.app.data.ResumeStore
 import com.plaayoo.app.data.formatSize
 import com.plaayoo.app.data.isNew
 import com.plaayoo.app.data.sortFolders
+import com.plaayoo.app.ui.theme.PlayfulIcon
+import com.plaayoo.app.ui.theme.PlayfulToolButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onNetwork: () -> Unit) {
+fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val lib by MediaRepository.library.collectAsStateWithLifecycle()
     val settings by Prefs.settings.collectAsStateWithLifecycle()
     val resumeVersion by ResumeStore.version.collectAsStateWithLifecycle()
     var showSort by rememberSaveable { mutableStateOf(false) }
-    val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     val visible = remember(lib.folders, settings.hiddenFolders) { lib.folders.filter { it.id !in settings.hiddenFolders } }
     val folders = remember(visible, settings.folderSort, settings.folderSortDesc) { sortFolders(visible, settings) }
     var folderActions by remember { mutableStateOf<com.plaayoo.app.data.Folder?>(null) }
     val newCounts = remember(lib.folders, resumeVersion) { lib.folders.associate { f -> f.id to f.videos.count { it.isNew() } } }
-    val lastVideo = remember(lib, resumeVersion) { ResumeStore.lastPlayed()?.let { lib.videoByUri[it] } }
+    // Up to 5 recently played videos that still exist and aren't in hidden folders.
+    val recents = remember(lib, resumeVersion, settings.hiddenFolders) {
+        ResumeStore.recent().mapNotNull { lib.videoByUri[it] }
+            .filter { it.folderId !in settings.hiddenFolders }.take(5)
+    }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        buildAnnotatedString {
-                            append("pla")
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("ay") }
-                            append("oo")
-                        },
-                        fontWeight = FontWeight.Black,
-                    )
-                },
-                actions = {
-                    IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "Search") }
-                    IconButton(onClick = onNetwork) { Icon(Icons.Rounded.Lan, "Network") }
-                    IconButton(onClick = { Prefs.update { it.copy(gridView = !it.gridView) } }) {
-                        Icon(if (settings.gridView) Icons.Rounded.ViewList else Icons.Rounded.GridView, "Toggle layout")
-                    }
-                    IconButton(onClick = { showSort = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
-                },
-                scrollBehavior = scroll,
-            )
-        },
-        floatingActionButton = {
-            if (lastVideo != null) {
-                ExtendedFloatingActionButton(
-                    onClick = { ctx.openPlayer(lastVideo) },
-                    icon = { Icon(Icons.Rounded.PlayArrow, null) },
-                    text = {
-                        Text(
-                            lastVideo.title.substringBeforeLast('.'),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 4.dp).widthIn(max = 220.dp),
-                        )
+            Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
+                // Header: just the logo.
+                Text(
+                    buildAnnotatedString {
+                        append("pla")
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("ay") }
+                        append("oo")
                     },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
                 )
+                // Tools on their own row, evenly spaced.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    PlayfulToolButton(PlayfulIcon.SEARCH, "Search", 0, onSearch)
+                    PlayfulToolButton(
+                        if (settings.gridView) PlayfulIcon.LIST else PlayfulIcon.GRID,
+                        if (settings.gridView) "List" else "Grid", 1,
+                        { Prefs.update { it.copy(gridView = !it.gridView) } },
+                    )
+                    PlayfulToolButton(PlayfulIcon.SORT, "Sort", 2, { showSort = true })
+                    PlayfulToolButton(PlayfulIcon.HELP, "Help", 3, { showHelp = true })
+                    PlayfulToolButton(PlayfulIcon.SETTINGS, "Settings", 4, onSettings)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
         },
     ) { padding ->
@@ -130,10 +131,12 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
                     contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 96.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    if (recents.isNotEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { RecentlyPlayed(recents) }
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
                     items(folders, key = { it.id }) { f -> FolderGridItem(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    if (recents.isNotEmpty()) item(key = "recent") { RecentlyPlayed(recents) }
                     item { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
                     items(folders, key = { it.id }) { f -> FolderRow(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
                 }
@@ -142,6 +145,7 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
     }
 
     folderActions?.let { f -> FolderActionsSheet(f) { folderActions = null } }
+    if (showHelp) HelpSheet { showHelp = false }
 
     if (showSort) {
         SortSheet(

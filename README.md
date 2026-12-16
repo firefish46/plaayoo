@@ -8,7 +8,10 @@ gestures, an MX Player-style folder library, and VLC-level format support.
 **Library (MX-style)**
 - Every video on the device, grouped by folder. One MediaStore query, so no slow file walking.
 - List or grid view. Sort by name (natural order: "Ep 2" comes before "Ep 10"), date, size or length.
-- NEW badges, a watch-progress bar on each thumbnail, search, and a "continue last video" button.
+- NEW badges, a watch-progress bar on each thumbnail, search, and a **Continue watching** row
+  with your last 5 videos.
+- A clean header (just the logo) with a tool row of animated outline icons: search, grid/list,
+  sort, help and settings. **Help** explains every gesture and button.
 - Long-press a video to play it (normal or VLC software decoder), share, rename, delete it or view details.
 - Long-press a folder to hide it. Hidden folders can be shown again in Settings.
 
@@ -48,7 +51,7 @@ plaayoo also appears in "Open with" for video files and links from other apps.
 **Glass theme** (Settings → Appearance): every popup and player overlay becomes translucent
 frosted glass. On Android 12+, popups in the library also blur what's behind them.
 
-**Network** (the network icon on the home screen)
+**Network** (experimental: Settings → Experimental)
 - Stream URLs: http(s), HLS (.m3u8), DASH (.mpd), RTSP, RTMP and others, with a list of
   recent streams.
 - SMB shared folders and DLNA/UPnP media servers are found automatically on your Wi-Fi.
