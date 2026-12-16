@@ -23,6 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -179,9 +182,9 @@ fun VideoGridItem(video: Video, progress: Float, isNew: Boolean, onClick: () -> 
 }
 
 @Composable
-fun FolderRow(folder: Folder, newCount: Int, onClick: () -> Unit) {
+fun FolderRow(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     ListItem(
-        modifier = Modifier.combinedClickableCompat(onClick),
+        modifier = Modifier.combinedClickableCompat(onClick, onLongClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = {
             Box(
@@ -219,8 +222,8 @@ fun FolderRow(folder: Folder, newCount: Int, onClick: () -> Unit) {
 }
 
 @Composable
-fun FolderGridItem(folder: Folder, newCount: Int, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick).padding(6.dp)) {
+fun FolderGridItem(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick, onLongClick).padding(6.dp)) {
         Box {
             VideoThumbnail(folder.videos.maxBy { it.dateModified }, 0f, false, Modifier.fillMaxWidth())
             Row(
@@ -253,7 +256,29 @@ fun FolderGridItem(folder: Folder, newCount: Int, onClick: () -> Unit) {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combinedClickable(onClick = onClick)
+private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Unit)? = null) =
+    this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolderActionsSheet(folder: Folder, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(folder.name, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(folder.path, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SheetAction(Icons.Rounded.VisibilityOff, "Hide folder") {
+                com.plaayoo.app.data.Prefs.update { it.copy(hiddenFolders = it.hiddenFolders + folder.id) }
+                onDismiss()
+            }
+            Text(
+                "Hidden folders disappear from the library and search. Show them again in Settings.",
+                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
@@ -275,6 +300,9 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
 fun VideoActionsSheet(video: Video, onDismiss: () -> Unit, context: Context) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val showInfo = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val renaming = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val confirmDelete = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val files = rememberFileActions()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
@@ -293,6 +321,36 @@ fun VideoActionsSheet(video: Video, onDismiss: () -> Unit, context: Context) {
                     .putExtra(Intent.EXTRA_STREAM, video.uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(Intent.createChooser(send, "Share video"))
+            }
+            SheetAction(Icons.Rounded.Edit, "Rename") { renaming.value = !renaming.value; confirmDelete.value = false }
+            if (renaming.value) {
+                val name = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(video.title.substringBeforeLast('.')) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = name.value, onValueChange = { name.value = it }, singleLine = true,
+                        label = { Text("New name") },
+                        suffix = { Text("." + video.extension) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    androidx.compose.material3.Button(onClick = { files.rename(video, name.value) { onDismiss() } }) { Text("Save") }
+                }
+            }
+            SheetAction(Icons.Rounded.Delete, "Delete") {
+                renaming.value = false
+                // Android 11+ shows its own confirmation; older versions confirm here first.
+                if (android.os.Build.VERSION.SDK_INT >= 30) files.delete(video) { onDismiss() }
+                else confirmDelete.value = true
+            }
+            if (confirmDelete.value) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Delete this video permanently?", Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { confirmDelete.value = false }) { Text("Cancel") }
+                    androidx.compose.material3.Button(
+                        onClick = { files.delete(video) { onDismiss() } },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Delete") }
+                }
             }
             SheetAction(Icons.Rounded.Info, "Details") { showInfo.value = !showInfo.value }
             if (showInfo.value) {
@@ -339,7 +397,7 @@ fun RadioRow(label: String, selected: Boolean, supporting: String? = null, onCli
 @Composable
 fun SwitchRow(label: String, checked: Boolean, supporting: String? = null, onChange: (Boolean) -> Unit) {
     ListItem(
-        modifier = Modifier.combinedClickableCompat { onChange(!checked) },
+        modifier = Modifier.combinedClickableCompat(onClick = { onChange(!checked) }),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(label) },
         supportingContent = supporting?.let { { Text(it) } },

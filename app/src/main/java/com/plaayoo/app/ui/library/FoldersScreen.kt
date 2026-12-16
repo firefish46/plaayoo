@@ -66,7 +66,9 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
     var showSort by rememberSaveable { mutableStateOf(false) }
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
-    val folders = remember(lib.folders, settings.folderSort, settings.folderSortDesc) { sortFolders(lib.folders, settings) }
+    val visible = remember(lib.folders, settings.hiddenFolders) { lib.folders.filter { it.id !in settings.hiddenFolders } }
+    val folders = remember(visible, settings.folderSort, settings.folderSortDesc) { sortFolders(visible, settings) }
+    var folderActions by remember { mutableStateOf<com.plaayoo.app.data.Folder?>(null) }
     val newCounts = remember(lib.folders, resumeVersion) { lib.folders.associate { f -> f.id to f.videos.count { it.isNew() } } }
     val lastVideo = remember(lib, resumeVersion) { ResumeStore.lastPlayed()?.let { lib.videoByUri[it] } }
 
@@ -126,16 +128,18 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
                     contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 96.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Summary(lib.videos.size, folders.size, lib.videos.sumOf { it.size }) }
-                    items(folders, key = { it.id }) { f -> FolderGridItem(f, newCounts[f.id] ?: 0) { onOpenFolder(f.id) } }
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
+                    items(folders, key = { it.id }) { f -> FolderGridItem(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                    item { Summary(lib.videos.size, folders.size, lib.videos.sumOf { it.size }) }
-                    items(folders, key = { it.id }) { f -> FolderRow(f, newCounts[f.id] ?: 0) { onOpenFolder(f.id) } }
+                    item { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
+                    items(folders, key = { it.id }) { f -> FolderRow(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
                 }
             }
         }
     }
+
+    folderActions?.let { f -> FolderActionsSheet(f) { folderActions = null } }
 
     if (showSort) {
         SortSheet(

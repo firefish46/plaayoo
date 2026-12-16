@@ -69,6 +69,24 @@ fun SettingsScreen(onBack: () -> Unit) {
             SwitchRow("Play next video in folder", s.autoPlayNext) { v -> Prefs.update { it.copy(autoPlayNext = v) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            val lib by com.plaayoo.app.data.MediaRepository.library.collectAsStateWithLifecycle()
+            if (s.hiddenFolders.isNotEmpty()) {
+                Header("Hidden folders")
+                s.hiddenFolders.forEach { id ->
+                    val folder = lib.folderById[id]
+                    androidx.compose.material3.ListItem(
+                        headlineContent = { Text(folder?.name ?: "Folder no longer exists") },
+                        supportingContent = { Text(folder?.path ?: "") },
+                        trailingContent = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                Prefs.update { it.copy(hiddenFolders = it.hiddenFolders - id) }
+                            }) { Text("Show") }
+                        },
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }
+
             Text(
                 "plaayoo ${BuildConfig.VERSION_NAME}  ·  ExoPlayer + FFmpeg + libVLC",
                 Modifier.padding(16.dp),

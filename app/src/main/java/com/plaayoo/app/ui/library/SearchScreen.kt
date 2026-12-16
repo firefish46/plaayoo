@@ -44,10 +44,13 @@ fun SearchScreen(onBack: () -> Unit) {
     var actionsFor by remember { mutableStateOf<Video?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val results = remember(lib.videos, query) {
+    val hidden = com.plaayoo.app.data.Prefs.settings.collectAsStateWithLifecycle().value.hiddenFolders
+    val results = remember(lib.videos, query, hidden) {
         val q = query.trim()
         if (q.isEmpty()) emptyList()
-        else lib.videos.filter { it.title.contains(q, ignoreCase = true) || it.folderName.contains(q, ignoreCase = true) }
+        else lib.videos.filter {
+            it.folderId !in hidden && (it.title.contains(q, ignoreCase = true) || it.folderName.contains(q, ignoreCase = true))
+        }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

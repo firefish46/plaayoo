@@ -49,6 +49,11 @@ object ResumeStore {
         return if (pos >= dur || pos < 3_000) 0L else pos
     }
 
+    fun forget(uri: Uri) {
+        sp.edit().remove(key(uri)).apply()
+        _version.value++
+    }
+
     fun lastPlayed(): Uri? = sp.getString("__last", null)?.let(Uri::parse)
 
     private fun parse(v: String?): Pair<Long, Long>? {
