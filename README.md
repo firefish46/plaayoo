@@ -23,7 +23,8 @@ gestures, an MX Player-style folder library, and VLC-level format support.
 | Swipe vertically, right half | Volume |
 | Pinch | Zoom 50 % to 400 %, pan while zoomed |
 
-**Controls:** lock screen, fit / crop / stretch, rotate, picture-in-picture,
+**Controls:** lock screen, fit / crop / stretch, picture-in-picture,
+rotate (cycles fit video → auto-rotate → landscape → portrait, and is remembered),
 previous / next in folder, auto-play next, speed 0.25× to 4×, resume where you left off.
 plaayoo also appears in "Open with" for video files and links from other apps.
 
@@ -34,13 +35,18 @@ plaayoo also appears in "Open with" for video files and links from other apps.
   the **⋮** menu.
 - 5-band equalizer with presets.
 - Subtitles: size, colour, an optional dark box behind the text, and a delay in 0.1 s steps.
-- External SRT, ASS and VTT subtitle files.
+- External SRT, ASS and VTT subtitle files, plus **online subtitle download** from
+  OpenSubtitles.com. You need a free API key in Settings. Search uses the video's file
+  hash, so exact matches show first. Subtitles you add come back when you reopen the video.
 
 **More (⋮ menu)**
 - **Background play:** audio keeps playing with the screen off or in another app, with
   notification, lock-screen and headset controls. Back still stops playback.
 - **A-B repeat:** loop part of a video. The loop shows as markers on the seek bar.
 - **Sleep timer:** 15, 30, 45 or 60 minutes, or the end of the current video.
+
+**Glass theme** (Settings → Appearance): every popup and player overlay becomes translucent
+frosted glass. On Android 12+, popups in the library also blur what's behind them.
 
 **Network** (the network icon on the home screen)
 - Stream URLs: http(s), HLS (.m3u8), DASH (.mpd), RTSP, RTMP and others, with a list of

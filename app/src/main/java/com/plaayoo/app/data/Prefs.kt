@@ -13,6 +13,11 @@ enum class DecoderPref(val label: String, val description: String) {
     VLC_SW("VLC SW", "VLC engine, pure software decoding (plays almost anything)"),
 }
 
+/** Player rotation, cycled by the rotate button. */
+enum class RotationMode(val label: String) {
+    VIDEO("Rotation: fit video"), AUTO("Auto-rotate"), LANDSCAPE("Landscape"), PORTRAIT("Portrait"),
+}
+
 enum class FolderSort(val label: String) { NAME("Name"), COUNT("Video count"), DATE("Date"), SIZE("Size") }
 enum class VideoSort(val label: String) { NAME("Name"), DATE("Date"), SIZE("Size"), DURATION("Length") }
 
@@ -31,7 +36,18 @@ data class Settings(
     val equalizer: com.plaayoo.app.player.EqSettings = com.plaayoo.app.player.EqSettings(),
     val subtitleStyle: com.plaayoo.app.player.SubtitleStyle = com.plaayoo.app.player.SubtitleStyle(),
     val hiddenFolders: Set<String> = emptySet(),
+    val glassTheme: Boolean = false,
+    val rotation: RotationMode = RotationMode.VIDEO,
+    /** OpenSubtitles.com API key (free, from the user's own account). */
+    val osApiKey: String = "",
+    val osUser: String = "",
+    val osPassword: String = "",
+    /** OpenSubtitles language codes to search, e.g. "en", "bn". */
+    val subLanguages: Set<String> = defaultSubLanguages(),
 )
+
+fun defaultSubLanguages(): Set<String> =
+    linkedSetOf(java.util.Locale.getDefault().language.ifBlank { "en" }, "en")
 
 /** Synchronous, tiny settings store: the player reads it on the startup path, so no async I/O. */
 object Prefs {
@@ -73,6 +89,12 @@ object Prefs {
             background = sp.getBoolean("subBg", false),
         ),
         hiddenFolders = sp.getStringSet("hidden", emptySet())?.toSet() ?: emptySet(),
+        glassTheme = sp.getBoolean("glass", false),
+        rotation = enumOf("rotation", RotationMode.VIDEO),
+        osApiKey = sp.getString("osKey", "") ?: "",
+        osUser = sp.getString("osUser", "") ?: "",
+        osPassword = sp.getString("osPass", "") ?: "",
+        subLanguages = sp.getStringSet("subLangs", null)?.toSet()?.takeIf { it.isNotEmpty() } ?: defaultSubLanguages(),
     )
 
     fun update(block: (Settings) -> Settings) {
@@ -97,6 +119,12 @@ object Prefs {
             .putInt("subColor", s.subtitleStyle.color)
             .putBoolean("subBg", s.subtitleStyle.background)
             .putStringSet("hidden", s.hiddenFolders)
+            .putBoolean("glass", s.glassTheme)
+            .putString("rotation", s.rotation.name)
+            .putString("osKey", s.osApiKey.trim())
+            .putString("osUser", s.osUser.trim())
+            .putString("osPass", s.osPassword)
+            .putStringSet("subLangs", s.subLanguages)
             .apply()
     }
 }

@@ -44,7 +44,16 @@ object TrackMemory {
         else { it.put("s", choice.toJson()); it.put("off", false) }
     }
 
-    fun forget(uri: Uri) = sp.edit().remove(uri.toString()).apply()
+    fun forget(uri: Uri) = sp.edit().remove(uri.toString()).remove("ext:$uri").apply()
+
+    /** Subtitle files the user added to a video (picked or downloaded), re-attached on reopen. */
+    fun externalSubtitles(uri: Uri): List<Uri> =
+        sp.getStringSet("ext:$uri", emptySet()).orEmpty().map(Uri::parse)
+
+    fun addExternalSubtitle(uri: Uri, subtitle: Uri) {
+        val set = sp.getStringSet("ext:$uri", emptySet()).orEmpty() + subtitle.toString()
+        sp.edit().putStringSet("ext:$uri", set).apply()
+    }
 
     private fun update(uri: Uri, block: (JSONObject) -> Unit) {
         val o = sp.getString(uri.toString(), null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()

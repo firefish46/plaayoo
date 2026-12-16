@@ -29,13 +29,12 @@ class PlayerActivity : ComponentActivity() {
         private set
     var inPip by mutableStateOf(false)
         private set
-    private var userRotated = false
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            controller.engine?.addExternalSubtitle(uri)
+            controller.addExternalSubtitle(uri)
             controller.show("Subtitle loaded")
         }
     }
@@ -60,7 +59,6 @@ class PlayerActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        userRotated = false
         handleIntent(intent)
     }
 
@@ -111,18 +109,36 @@ class PlayerActivity : ComponentActivity() {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f.coerceIn(0f, 1f) * max).toInt(), 0)
     }
 
-    /** Match the screen to the video the first time its size is known (unless the user rotated). */
+    private var videoW = 0
+    private var videoH = 0
+
+    /** Called when the video size is known; applies the rotation mode. */
     fun autoOrientation(width: Int, height: Int) {
-        if (userRotated || width <= 0 || height <= 0) return
-        requestedOrientation = if (width >= height) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        if (width > 0 && height > 0) { videoW = width; videoH = height }
+        applyRotation(com.plaayoo.app.data.Prefs.current.rotation)
     }
 
-    fun toggleRotation() {
-        userRotated = true
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    private fun applyRotation(mode: com.plaayoo.app.data.RotationMode) {
+        if (mode == com.plaayoo.app.data.RotationMode.VIDEO && videoW <= 0) return // size not known yet
+        requestedOrientation = when (mode) {
+            com.plaayoo.app.data.RotationMode.VIDEO -> when {
+                videoW >= videoH -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
+            // Follows the phone, even when system auto-rotate is off (like MX Player).
+            com.plaayoo.app.data.RotationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            com.plaayoo.app.data.RotationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            com.plaayoo.app.data.RotationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+
+    /** Rotate button: fit video -> auto-rotate -> landscape -> portrait. Remembered. */
+    fun cycleRotation() {
+        val modes = com.plaayoo.app.data.RotationMode.entries
+        val next = modes[(com.plaayoo.app.data.Prefs.current.rotation.ordinal + 1) % modes.size]
+        com.plaayoo.app.data.Prefs.update { it.copy(rotation = next) }
+        applyRotation(next)
+        controller.show(next.label)
     }
 
     fun pickSubtitleFile() {

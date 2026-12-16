@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.plaayoo.app.ui.theme.AppSheet
 import com.plaayoo.app.data.Folder
 import com.plaayoo.app.data.Video
 import com.plaayoo.app.data.formatDuration
@@ -262,8 +263,8 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderActionsSheet(folder: Folder, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+    AppSheet(onDismiss) {
+        Column {
             Text(folder.name, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(folder.path, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
@@ -298,13 +299,12 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoActionsSheet(video: Video, onDismiss: () -> Unit, context: Context) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val showInfo = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val renaming = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val confirmDelete = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val files = rememberFileActions()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+    AppSheet(onDismiss) {
+        Column {
             Text(
                 video.title, Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,

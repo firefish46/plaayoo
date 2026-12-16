@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.CloudDownload
+import com.plaayoo.app.ui.theme.AppSheet
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.foundation.clickable
@@ -136,12 +138,8 @@ fun PlayerSheets(
 ) {
     val engine = controller.engine ?: return
     val settings by com.plaayoo.app.data.Prefs.settings.collectAsStateWithLifecycle()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetMaxWidth = 560.dp,
-    ) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
+    // No blur behind player sheets: the video stays visible while you adjust things.
+    AppSheet(onDismiss = onDismiss, blurBehind = false, maxWidth = 560.dp) {
             when (sheet) {
                 PlayerSheet.AUDIO -> {
                     Title("Audio track")
@@ -159,23 +157,28 @@ fun PlayerSheets(
                     SheetAction(Icons.Rounded.FileOpen, "Load subtitle file (SRT, ASS, VTT…)") {
                         onDismiss(); activity.pickSubtitleFile()
                     }
+                    SheetAction(Icons.Rounded.CloudDownload, "Download subtitles online") {
+                        onNavigate(PlayerSheet.ONLINE_SUBTITLES)
+                    }
                     SheetAction(Icons.Rounded.FormatSize, "Subtitle size & colour") { onNavigate(PlayerSheet.SUBTITLE_STYLE) }
                     Label("Subtitle delay")
+                    // Five equal cells: fits a portrait phone without wrapping text.
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val d = controller.subtitleDelayMs
-                        OutlinedButton(onClick = { controller.setSubtitleDelay(d - 500) }) { Text("−0.5s") }
-                        OutlinedButton(onClick = { controller.setSubtitleDelay(d - 100) }) { Text("−0.1") }
+                        DelayButton("−0.5", Modifier.weight(1f)) { controller.setSubtitleDelay(d - 500) }
+                        DelayButton("−0.1", Modifier.weight(1f)) { controller.setSubtitleDelay(d - 100) }
                         Text(
-                            (if (d > 0) "+" else "") + String.format(java.util.Locale.US, "%.1f s", d / 1000f),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { controller.setSubtitleDelay(0) }.padding(8.dp),
+                            (if (d > 0) "+" else "") + String.format(java.util.Locale.US, "%.1fs", d / 1000f),
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1.1f).clickable { controller.setSubtitleDelay(0) }.padding(vertical = 10.dp),
                         )
-                        OutlinedButton(onClick = { controller.setSubtitleDelay(d + 100) }) { Text("+0.1") }
-                        OutlinedButton(onClick = { controller.setSubtitleDelay(d + 500) }) { Text("+0.5s") }
+                        DelayButton("+0.1", Modifier.weight(1f)) { controller.setSubtitleDelay(d + 100) }
+                        DelayButton("+0.5", Modifier.weight(1f)) { controller.setSubtitleDelay(d + 500) }
                     }
                     Hint("+ shows subtitles later, − earlier. Tap the value to reset.")
                 }
@@ -300,9 +303,17 @@ fun PlayerSheets(
                         controller.switchEngine(EngineKind.VLC_SW); onDismiss()
                     }
                 }
+                PlayerSheet.ONLINE_SUBTITLES -> OnlineSubtitlesContent(controller, activity, onDismiss, onNavigate)
             }
-        }
     }
+}
+
+@Composable
+private fun DelayButton(label: String, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick, modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp),
+    ) { Text(label, maxLines = 1) }
 }
 
 private val SUB_SIZES = listOf("S" to 0.8f, "M" to 1f, "L" to 1.25f, "XL" to 1.5f, "XXL" to 1.8f)

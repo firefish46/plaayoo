@@ -1,6 +1,7 @@
 package com.plaayoo.app.ui.library
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +33,14 @@ fun SettingsScreen(onBack: () -> Unit) {
         topBar = { TopAppBar(navigationIcon = { BackIcon(onBack) }, title = { Text("Settings", fontWeight = FontWeight.Bold) }) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Header("Appearance")
+            SwitchRow(
+                "Glass theme", s.glassTheme,
+                "Popups and player overlays become translucent frosted glass" +
+                    if (android.os.Build.VERSION.SDK_INT >= 31) " with background blur" else "",
+            ) { v -> Prefs.update { it.copy(glassTheme = v) } }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             Header("Decoder")
             DecoderPref.entries.forEach { d ->
                 RadioRow(d.label, s.decoder == d, d.description) { Prefs.update { it.copy(decoder = d) } }
@@ -69,6 +78,24 @@ fun SettingsScreen(onBack: () -> Unit) {
             SwitchRow("Play next video in folder", s.autoPlayNext) { v -> Prefs.update { it.copy(autoPlayNext = v) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            Header("Online subtitles")
+            Text(
+                "Uses OpenSubtitles.com. Get a free API key: create an account at opensubtitles.com, then " +
+                    "Profile → API consumers → New consumer. A login is optional and raises the daily download limit.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsField("API key", s.osApiKey) { v -> Prefs.update { it.copy(osApiKey = v.trim()) } }
+            SettingsField("Username (optional)", s.osUser) { v -> Prefs.update { it.copy(osUser = v.trim()) } }
+            SettingsField("Password (optional)", s.osPassword, password = true) { v -> Prefs.update { it.copy(osPassword = v) } }
+            Text(
+                "Languages: " + s.subLanguages.joinToString { com.plaayoo.app.data.SUBTITLE_LANGUAGES[it] ?: it } +
+                    "  (change them in the player's download sheet)",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             val lib by com.plaayoo.app.data.MediaRepository.library.collectAsStateWithLifecycle()
             if (s.hiddenFolders.isNotEmpty()) {
                 Header("Hidden folders")
@@ -94,6 +121,21 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun SettingsField(label: String, value: String, password: Boolean = false, onChange: (String) -> Unit) {
+    androidx.compose.material3.OutlinedTextField(
+        value = value, onValueChange = onChange, singleLine = true,
+        label = { Text(label) },
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation()
+        else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = if (password) androidx.compose.ui.text.input.KeyboardType.Password
+            else androidx.compose.ui.text.input.KeyboardType.Ascii,
+        ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
 }
 
 @Composable

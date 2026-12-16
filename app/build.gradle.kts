@@ -14,8 +14,8 @@ android {
         applicationId = "com.plaayoo.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // One APK per CPU architecture keeps the download small (libVLC + FFmpeg are
@@ -88,4 +88,6 @@ dependencies {
     implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
+    testImplementation(libs.orgjson)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

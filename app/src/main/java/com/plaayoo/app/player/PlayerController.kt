@@ -76,7 +76,10 @@ class PlayerController(private val context: Context) {
                 val e = engine ?: return@collectLatest
                 if (st.failure != null) handleFailure(e, st.failure)
                 else if (st.ended) onEnded()
-                else restoreTracks(e, st)
+                else {
+                    restoreExternalSubtitles(e, st)
+                    restoreTracks(e, st)
+                }
             }
         }
         // Save progress every few seconds so a crash or a kill never loses your place.
@@ -129,6 +132,7 @@ class PlayerController(private val context: Context) {
 
     private fun startEngine(kind: EngineKind, item: PlayItem, startMs: Long, playWhenReady: Boolean = true) {
         triedEngines += kind
+        externalSubsRestored = false
         audioRestored = false
         subtitlesRestored = false
         val current = engine
@@ -341,6 +345,29 @@ class PlayerController(private val context: Context) {
                 }
             }
         }
+    }
+
+    private var externalSubsRestored = false
+
+    /** Re-attaches subtitle files added to this video earlier, once the media is loaded. */
+    private fun restoreExternalSubtitles(e: PlayerEngine, st: EngineState) {
+        if (externalSubsRestored || st.durationMs <= 0) return
+        externalSubsRestored = true
+        val uri = item?.uri ?: return
+        TrackMemory.externalSubtitles(uri)
+            .filter { sub -> sub.scheme != "file" || java.io.File(sub.path ?: "").exists() }
+            .forEach { e.addExternalSubtitle(it) }
+    }
+
+    /** Adds a picked or downloaded subtitle file, selects it, and remembers it for this video. */
+    fun addExternalSubtitle(subtitle: android.net.Uri) {
+        val e = engine ?: return
+        val uri = item?.uri ?: return
+        e.addExternalSubtitle(subtitle)
+        TrackMemory.addExternalSubtitle(uri, subtitle)
+        // A newly added subtitle should be visible, even if subtitles were turned off before.
+        TrackMemory.saveSubtitle(uri, TrackMemory.Choice(Int.MAX_VALUE, null, ""))
+        subtitlesRestored = true
     }
 
     fun selectAudio(track: TrackInfo) {

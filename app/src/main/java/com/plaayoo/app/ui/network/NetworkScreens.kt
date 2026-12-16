@@ -247,11 +247,8 @@ fun BrowseScreen(uri: Uri, title: String, onBack: () -> Unit, onOpenFolder: (Uri
         val userFocus = remember { androidx.compose.ui.focus.FocusRequester() }
         // Open with the keyboard ready: user name if empty, otherwise straight to the password.
         LaunchedEffect(req) { if (req.defaultUser.isEmpty()) userFocus.requestFocus() else passwordFocus.requestFocus() }
-        ModalBottomSheet(
-            onDismissRequest = { browser.cancelLogin() },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
+        com.plaayoo.app.ui.theme.AppSheet(onDismiss = { browser.cancelLogin() }) {
+            Column(Modifier.imePadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
                 Text(req.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (req.text.isNotBlank()) Text(req.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))

@@ -177,8 +177,8 @@ fun SortSheet(
     onDescending: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+    com.plaayoo.app.ui.theme.AppSheet(onDismiss) {
+        Column {
             Text(title, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             options.forEachIndexed { i, label -> RadioRow(label, i == selected) { onSelect(i) } }
             SwitchRow("Descending", descending) { onDescending(it) }

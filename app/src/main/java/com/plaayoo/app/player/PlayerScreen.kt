@@ -52,6 +52,9 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.StayCurrentLandscape
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Subtitles
@@ -93,6 +96,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plaayoo.app.data.Prefs
 import com.plaayoo.app.data.formatDuration
+import com.plaayoo.app.ui.theme.glassEnabled
+import com.plaayoo.app.ui.theme.overlaySurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
@@ -110,7 +115,7 @@ private sealed interface Hud {
 
 private data class TapSeek(val side: Side, val totalSec: Int, val stamp: Long = System.nanoTime())
 
-enum class PlayerSheet { AUDIO, SUBTITLES, SUBTITLE_STYLE, SPEED, DECODER, MORE, EQUALIZER }
+enum class PlayerSheet { AUDIO, SUBTITLES, SUBTITLE_STYLE, ONLINE_SUBTITLES, SPEED, DECODER, MORE, EQUALIZER }
 
 @Composable
 fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
@@ -360,7 +365,8 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         }
 
         // ---------- Controls ----------
-        AnimatedVisibility(controlsVisible && !locked && controller.fatalError == null, enter = fadeIn(), exit = fadeOut()) {
+        // Hidden while a sheet is open: nothing shows through translucent (glass) sheets.
+        AnimatedVisibility(controlsVisible && !locked && controller.fatalError == null && sheet == null, enter = fadeIn(), exit = fadeOut()) {
             Controls(
                 activity = activity,
                 controller = controller,
@@ -382,7 +388,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         // ---------- Lock ----------
         AnimatedVisibility(locked && lockHint, Modifier.align(Alignment.CenterStart).windowInsetsPadding(controlInsets()).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+                Modifier.size(56.dp).clip(CircleShape).overlaySurface(CircleShape, glassEnabled())
                     .clickable { locked = false; lockHint = false; controlsVisible = true; poke() },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Lock, "Unlock", tint = Color.White) }
@@ -411,7 +417,10 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         controller.fatalError?.let { err ->
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp)
-                    .background(Color(0xE6202226), RoundedCornerShape(20.dp)).padding(24.dp),
+                    .then(
+                        if (settings.glassTheme) Modifier.overlaySurface(RoundedCornerShape(20.dp), true)
+                        else Modifier.background(Color(0xE6202226), RoundedCornerShape(20.dp))
+                    ).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("Can't play this video", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -469,12 +478,9 @@ private fun Controls(
                 color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                Modifier.clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
-                    .clickable { onSheet(PlayerSheet.DECODER) }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) { Text(engine.kind.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black) }
+            TextButton(onClick = { onSheet(PlayerSheet.DECODER) }) {
+                Text(engine.kind.label, color = Color.White, fontWeight = FontWeight.Bold)
+            }
             IconButton(onClick = { onSheet(PlayerSheet.AUDIO) }) { Icon(Icons.Rounded.Audiotrack, "Audio track", tint = Color.White) }
             IconButton(onClick = { onSheet(PlayerSheet.SUBTITLES) }) { Icon(Icons.Rounded.Subtitles, "Subtitles", tint = Color.White) }
             TextButton(onClick = { onSheet(PlayerSheet.SPEED) }) {
@@ -519,7 +525,18 @@ private fun Controls(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onLock) { Icon(Icons.Rounded.LockOpen, "Lock", tint = Color.White) }
                 IconButton(onClick = onScale) { Icon(Icons.Rounded.AspectRatio, "Scale", tint = Color.White) }
-                IconButton(onClick = { activity.toggleRotation() }) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White) }
+                val rotation = com.plaayoo.app.data.Prefs.settings.collectAsStateWithLifecycle().value.rotation
+                IconButton(onClick = { activity.cycleRotation() }) {
+                    Icon(
+                        when (rotation) {
+                            com.plaayoo.app.data.RotationMode.VIDEO -> Icons.Rounded.SmartDisplay
+                            com.plaayoo.app.data.RotationMode.AUTO -> Icons.Rounded.ScreenRotation
+                            com.plaayoo.app.data.RotationMode.LANDSCAPE -> Icons.Rounded.StayCurrentLandscape
+                            com.plaayoo.app.data.RotationMode.PORTRAIT -> Icons.Rounded.StayCurrentPortrait
+                        },
+                        rotation.label, tint = Color.White,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 if (controller.abStart != null) {
                     TextButton(onClick = { controller.clearAb() }) {
@@ -557,7 +574,7 @@ private fun RoundButton(
 @Composable
 private fun Pill(content: @Composable () -> Unit) {
     Row(
-        Modifier.background(Color.Black.copy(alpha = 0.66f), RoundedCornerShape(50))
+        Modifier.overlaySurface(RoundedCornerShape(50), glassEnabled())
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
@@ -595,7 +612,7 @@ private fun HudView(hud: Hud?, modifier: Modifier) {
     when (hud) {
         null -> {}
         is Hud.Seek -> Column(
-            modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 22.dp, vertical = 12.dp),
+            modifier.overlaySurface(RoundedCornerShape(16.dp), glassEnabled()).padding(horizontal = 22.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(formatDuration(hud.target), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -604,7 +621,7 @@ private fun HudView(hud: Hud?, modifier: Modifier) {
         }
         is Hud.Brightness -> LevelHud(Icons.Rounded.BrightnessMedium, hud.value, modifier)
         is Hud.Volume -> LevelHud(if (hud.value == 0f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, hud.value, modifier, max = 2f)
-        is Hud.Zoom -> Box(modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp)) {
+        is Hud.Zoom -> Box(modifier.overlaySurface(RoundedCornerShape(16.dp), glassEnabled()).padding(horizontal = 18.dp, vertical = 10.dp)) {
             Text("${(hud.value * 100).roundToInt()}%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
     }
@@ -613,7 +630,7 @@ private fun HudView(hud: Hud?, modifier: Modifier) {
 @Composable
 private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier, max: Float = 1f) {
     Row(
-        modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+        modifier.overlaySurface(RoundedCornerShape(16.dp), glassEnabled()).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
