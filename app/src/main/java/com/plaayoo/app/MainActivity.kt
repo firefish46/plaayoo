@@ -1,0 +1,67 @@
+package com.plaayoo.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import android.graphics.Color
+import android.net.Uri
+import com.plaayoo.app.ui.library.FoldersScreen
+import com.plaayoo.app.ui.library.PermissionGate
+import com.plaayoo.app.ui.library.SearchScreen
+import com.plaayoo.app.ui.library.SettingsScreen
+import com.plaayoo.app.ui.library.VideosScreen
+import com.plaayoo.app.ui.theme.PlaayooTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        setContent {
+            PlaayooTheme {
+                PermissionGate {
+                    val nav = rememberNavController()
+                    NavHost(
+                        navController = nav,
+                        startDestination = "folders",
+                        enterTransition = { slideInHorizontally { it / 6 } + fadeIn() },
+                        exitTransition = { fadeOut() },
+                        popEnterTransition = { fadeIn() },
+                        popExitTransition = { slideOutHorizontally { it / 6 } + fadeOut() },
+                    ) {
+                        composable("folders") {
+                            FoldersScreen(
+                                onOpenFolder = { nav.navigate("folder/${Uri.encode(it)}") },
+                                onSearch = { nav.navigate("search") },
+                                onSettings = { nav.navigate("settings") },
+                            )
+                        }
+                        composable(
+                            "folder/{id}",
+                            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                        ) { entry ->
+                            VideosScreen(
+                                folderId = entry.arguments?.getString("id").orEmpty(),
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
+                        composable("search") { SearchScreen(onBack = { nav.popBackStack() }) }
+                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+                    }
+                }
+            }
+        }
+    }
+}

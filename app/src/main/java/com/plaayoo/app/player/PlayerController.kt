@@ -1,0 +1,223 @@
+package com.plaayoo.app.player
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import com.plaayoo.app.data.DecoderPref
+import com.plaayoo.app.data.MediaRepository
+import com.plaayoo.app.data.Prefs
+import com.plaayoo.app.data.ResumeStore
+import com.plaayoo.app.data.extensionOf
+import com.plaayoo.app.data.formatDuration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.launch
+
+data class PlayItem(val uri: Uri, val title: String)
+
+/**
+ * Owns the active [PlayerEngine] and everything around it: the folder playlist, resume
+ * positions, and the automatic ExoPlayer → VLC fallback.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlayerController(private val context: Context, private val scope: CoroutineScope) {
+
+    var engine by mutableStateOf<PlayerEngine?>(null)
+        private set
+    var item by mutableStateOf<PlayItem?>(null)
+        private set
+    var playlist by mutableStateOf<List<PlayItem>>(emptyList())
+        private set
+    var index by mutableIntStateOf(0)
+        private set
+    var scaleMode by mutableStateOf(ScaleMode.FIT)
+        private set
+    /** Short message shown at the top of the player ("Switched to VLC", "Crop"…). */
+    var notice by mutableStateOf<Notice?>(null)
+        private set
+    /** Set after resuming so the UI can offer "Start over". */
+    var resumedAt by mutableStateOf<Long?>(null)
+    var fatalError by mutableStateOf<String?>(null)
+        private set
+
+    private val triedEngines = mutableSetOf<EngineKind>()
+    private var speed = 1f
+    val currentSpeed: Float get() = speed
+    private var noticeJob: Job? = null
+    var onFinished: () -> Unit = {}
+
+    data class Notice(val text: String, val id: Long = System.nanoTime())
+
+    init {
+        // Watch the active engine for failures and for the end of a video.
+        scope.launch {
+            snapshotFlow { engine }.filterNotNull().flatMapLatest { it.state }.collectLatest { st ->
+                val e = engine ?: return@collectLatest
+                if (st.failure != null) handleFailure(e, st.failure)
+                else if (st.ended) onEnded()
+            }
+        }
+        // Save progress every few seconds so a crash or a kill never loses your place.
+        scope.launch {
+            while (true) {
+                delay(5_000)
+                if (engine?.state?.value?.isPlaying == true) saveProgress()
+            }
+        }
+    }
+
+    fun open(uri: Uri, title: String?, forced: EngineKind?) {
+        val siblings = MediaRepository.siblings(uri)
+        if (siblings.isNotEmpty()) {
+            playlist = siblings.map { PlayItem(it.uri, it.title) }
+            index = siblings.indexOfFirst { it.uri == uri }.coerceAtLeast(0)
+        } else {
+            playlist = listOf(PlayItem(uri, title ?: displayName(uri)))
+            index = 0
+        }
+        play(playlist[index], forced)
+    }
+
+    private fun play(next: PlayItem, forced: EngineKind? = null, startOverride: Long? = null) {
+        saveProgress()
+        item = next
+        fatalError = null
+        triedEngines.clear()
+        val start = startOverride ?: if (Prefs.current.resume) ResumeStore.resumePosition(next.uri) else 0L
+        resumedAt = start.takeIf { it > 0 }
+        val kind = forced ?: initialEngine(next)
+        startEngine(kind, next, start)
+    }
+
+    private fun initialEngine(item: PlayItem): EngineKind = when (Prefs.current.decoder) {
+        DecoderPref.AUTO -> if (extensionOf(item.title) in VLC_ONLY_EXTENSIONS) EngineKind.VLC_HW else EngineKind.EXO
+        DecoderPref.HW -> EngineKind.EXO
+        DecoderPref.VLC_HW -> EngineKind.VLC_HW
+        DecoderPref.VLC_SW -> EngineKind.VLC_SW
+    }
+
+    private fun startEngine(kind: EngineKind, item: PlayItem, startMs: Long, playWhenReady: Boolean = true) {
+        triedEngines += kind
+        val current = engine
+        val reuse = current != null && current.kind == kind
+        val e = if (reuse) current!! else {
+            current?.release()
+            when (kind) {
+                EngineKind.EXO -> ExoEngine(context)
+                EngineKind.VLC_HW -> VlcEngine(context, hardware = true)
+                EngineKind.VLC_SW -> VlcEngine(context, hardware = false)
+            }.also { engine = it }
+        }
+        e.setScaleMode(scaleMode)
+        e.load(item.uri, startMs, playWhenReady)
+        if (speed != 1f) e.setSpeed(speed)
+    }
+
+    /** User picked a decoder (like MX's HW / SW switch). Keeps position and play state. */
+    fun switchEngine(kind: EngineKind) {
+        val e = engine ?: return
+        val it = item ?: return
+        if (e.kind == kind) return
+        val pos = e.currentPosition()
+        val playing = e.state.value.playWhenReady
+        triedEngines.clear()
+        fatalError = null
+        startEngine(kind, it, pos, playing)
+        show("Decoder: ${kind.label}")
+    }
+
+    private fun handleFailure(e: PlayerEngine, reason: String) {
+        val it = item ?: return
+        val pos = e.currentPosition()
+        val next = listOf(EngineKind.VLC_HW, EngineKind.VLC_SW, EngineKind.EXO).firstOrNull { k -> k !in triedEngines }
+        if (next != null) {
+            show(if (next == EngineKind.EXO) "Retrying with ExoPlayer" else "Switched to ${next.label} decoder")
+            startEngine(next, it, pos)
+        } else {
+            fatalError = "Can't play this file ($reason)"
+        }
+    }
+
+    private fun onEnded() {
+        val e = engine ?: return
+        item?.let { ResumeStore.save(it.uri, e.state.value.durationMs, e.state.value.durationMs) }
+        if (Prefs.current.autoPlayNext && index < playlist.lastIndex) next() else onFinished()
+    }
+
+    fun hasNext() = index < playlist.lastIndex
+    fun hasPrev() = index > 0
+
+    fun next() {
+        if (!hasNext()) return
+        index++
+        play(playlist[index])
+    }
+
+    fun prev() {
+        val e = engine
+        // Like most players: "previous" first restarts the current video.
+        if (e != null && e.currentPosition() > 5_000 || !hasPrev()) {
+            e?.seekTo(0); return
+        }
+        index--
+        play(playlist[index])
+    }
+
+    fun startOver() {
+        resumedAt = null
+        engine?.seekTo(0)
+    }
+
+    fun setSpeed(s: Float) {
+        speed = s
+        engine?.setSpeed(s)
+    }
+
+    fun cycleScale() {
+        scaleMode = ScaleMode.entries[(scaleMode.ordinal + 1) % ScaleMode.entries.size]
+        engine?.setScaleMode(scaleMode)
+        show(scaleMode.label)
+    }
+
+    fun show(text: String) {
+        notice = Notice(text)
+        noticeJob?.cancel()
+        noticeJob = scope.launch { delay(1_600); notice = null }
+    }
+
+    fun saveProgress() {
+        val e = engine ?: return
+        val it = item ?: return
+        val st = e.state.value
+        if (st.durationMs > 0 && st.failure == null) ResumeStore.save(it.uri, e.currentPosition(), st.durationMs)
+    }
+
+    fun resumeLabel(): String? = resumedAt?.let { "Resumed at ${formatDuration(it)}" }
+
+    fun release() {
+        saveProgress()
+        engine?.release()
+        engine = null
+    }
+
+    private fun displayName(uri: Uri): String {
+        if (uri.scheme == "content") {
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) return c.getString(0)
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
+    }
+}
