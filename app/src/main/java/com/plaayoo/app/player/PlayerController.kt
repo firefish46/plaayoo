@@ -17,12 +17,16 @@ import com.plaayoo.app.data.matchTrack
 import com.plaayoo.app.data.extensionOf
 import com.plaayoo.app.data.formatDuration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class PlayItem(val uri: Uri, val title: String)
@@ -32,7 +36,9 @@ data class PlayItem(val uri: Uri, val title: String)
  * positions, and the automatic ExoPlayer → VLC fallback.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PlayerController(private val context: Context, private val scope: CoroutineScope) {
+class PlayerController(private val context: Context) {
+    /** Lives as long as playback does (not tied to the player screen). */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     var engine by mutableStateOf<PlayerEngine?>(null)
         private set
@@ -96,6 +102,8 @@ class PlayerController(private val context: Context, private val scope: Coroutin
         item = next
         fatalError = null
         triedEngines.clear()
+        subtitleDelayMs = 0
+        abJob?.cancel(); abStart = null; abEnd = null
         val start = startOverride ?: if (Prefs.current.resume) ResumeStore.resumePosition(next.uri) else 0L
         resumedAt = start.takeIf { it > 0 }
         val kind = forced ?: initialEngine(next)
@@ -117,15 +125,141 @@ class PlayerController(private val context: Context, private val scope: Coroutin
         val reuse = current != null && current.kind == kind
         val e = if (reuse) current!! else {
             current?.release()
-            when (kind) {
-                EngineKind.EXO -> ExoEngine(context)
-                EngineKind.VLC_HW -> VlcEngine(context, hardware = true)
-                EngineKind.VLC_SW -> VlcEngine(context, hardware = false)
-            }.also { engine = it }
+            createEngine(kind).also { engine = it }
         }
         e.setScaleMode(scaleMode)
+        e.setVideoEnabled(videoEnabled)
+        e.setVolumeBoost(boost)
+        e.setEqualizer(Prefs.current.equalizer)
+        e.setSubtitleStyle(Prefs.current.subtitleStyle)
+        e.setSubtitleDelay(subtitleDelayMs)
         e.load(item.uri, startMs, playWhenReady)
         if (speed != 1f) e.setSpeed(speed)
+    }
+
+    private fun createEngine(kind: EngineKind): PlayerEngine = when (kind) {
+        EngineKind.EXO -> ExoEngine(context)
+        EngineKind.VLC_HW -> VlcEngine(context, hardware = true, Prefs.current.subtitleStyle)
+        EngineKind.VLC_SW -> VlcEngine(context, hardware = false, Prefs.current.subtitleStyle)
+    }
+
+    /** Recreates the current engine at the same position (VLC needs this for new subtitle styles). */
+    private fun restartEngine() {
+        val e = engine ?: return
+        val it = item ?: return
+        val pos = e.currentPosition()
+        val playing = e.state.value.playWhenReady
+        e.release()
+        engine = createEngine(e.kind)
+        startEngine(e.kind, it, pos, playing)
+    }
+
+    // ---- volume boost, equalizer, subtitles ---------------------------------------------
+
+    /** 1.0..2.0; reset for every new session. */
+    var boost by mutableStateOf(1f)
+        private set
+
+    fun setVolumeBoost(gain: Float) {
+        boost = gain.coerceIn(1f, 2f)
+        engine?.setVolumeBoost(boost)
+    }
+
+    fun setEqualizer(eq: EqSettings) {
+        Prefs.update { it.copy(equalizer = eq) }
+        engine?.setEqualizer(eq)
+    }
+
+    fun setSubtitleStyle(style: SubtitleStyle) {
+        Prefs.update { it.copy(subtitleStyle = style) }
+        val e = engine ?: return
+        if (!e.setSubtitleStyle(style)) restartEngine()
+    }
+
+    /** Per video; resets when the next video starts. */
+    var subtitleDelayMs by mutableStateOf(0L)
+        private set
+
+    fun setSubtitleDelay(ms: Long) {
+        subtitleDelayMs = ms.coerceIn(-60_000, 60_000)
+        engine?.setSubtitleDelay(subtitleDelayMs)
+    }
+
+    // ---- A-B repeat -----------------------------------------------------------------------
+
+    var abStart by mutableStateOf<Long?>(null)
+        private set
+    var abEnd by mutableStateOf<Long?>(null)
+        private set
+    private var abJob: Job? = null
+
+    fun setAbPoint() {
+        val e = engine ?: return
+        val pos = e.currentPosition()
+        when {
+            abStart == null -> { abStart = pos; show("A set at ${formatDuration(pos)} — set B to start repeating") }
+            abEnd == null -> {
+                val a = abStart!!
+                if (pos <= a + 500) { show("B must be after A"); return }
+                abEnd = pos
+                show("Repeating ${formatDuration(a)} – ${formatDuration(pos)}")
+                startAbLoop()
+            }
+            else -> clearAb()
+        }
+    }
+
+    fun clearAb() {
+        abJob?.cancel()
+        abStart = null
+        abEnd = null
+        show("A-B repeat off")
+    }
+
+    private fun startAbLoop() {
+        abJob?.cancel()
+        abJob = scope.launch {
+            while (true) {
+                val e = engine
+                val a = abStart
+                val b = abEnd
+                if (e == null || a == null || b == null) break
+                if (e.currentPosition() >= b) e.seekTo(a, exact = true)
+                delay(80)
+            }
+        }
+    }
+
+    // ---- sleep timer -----------------------------------------------------------------------
+
+    /** Wall-clock time (elapsedRealtime) when playback pauses; null = off. */
+    var sleepAt by mutableStateOf<Long?>(null)
+        private set
+    var sleepAfterVideo by mutableStateOf(false)
+        private set
+    private var sleepJob: Job? = null
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        sleepAfterVideo = false
+        if (minutes == null) { sleepAt = null; show("Sleep timer off"); return }
+        val at = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+        sleepAt = at
+        show("Pausing in $minutes min")
+        sleepJob = scope.launch {
+            while (android.os.SystemClock.elapsedRealtime() < at) delay(1_000)
+            sleepAt = null
+            engine?.pause()
+            saveProgress()
+            show("Sleep timer: paused")
+        }
+    }
+
+    fun setSleepAfterVideo() {
+        sleepJob?.cancel()
+        sleepAt = null
+        sleepAfterVideo = true
+        show("Pausing when this video ends")
     }
 
     /** User picked a decoder (like MX's HW / SW switch). Keeps position and play state. */
@@ -156,6 +290,11 @@ class PlayerController(private val context: Context, private val scope: Coroutin
     private fun onEnded() {
         val e = engine ?: return
         item?.let { ResumeStore.save(it.uri, e.state.value.durationMs, e.state.value.durationMs) }
+        if (sleepAfterVideo) {
+            sleepAfterVideo = false
+            show("Sleep timer: stopped after this video")
+            return
+        }
         if (Prefs.current.autoPlayNext && index < playlist.lastIndex) next() else onFinished()
     }
 
@@ -222,6 +361,21 @@ class PlayerController(private val context: Context, private val scope: Coroutin
         play(playlist[index])
     }
 
+    fun playIndex(i: Int) {
+        if (i !in playlist.indices) return
+        index = i
+        play(playlist[index])
+    }
+
+    /** True when the current item is a network stream (not a file on the device). */
+    val isNetwork: Boolean get() = item?.uri?.scheme?.lowercase() !in setOf(null, "content", "file")
+
+    fun setVideoEnabled(enabled: Boolean) {
+        videoEnabled = enabled
+        engine?.setVideoEnabled(enabled)
+    }
+    private var videoEnabled = true
+
     fun prev() {
         val e = engine
         // Like most players: "previous" first restarts the current video.
@@ -267,6 +421,32 @@ class PlayerController(private val context: Context, private val scope: Coroutin
         saveProgress()
         engine?.release()
         engine = null
+        runCatching { context.unregisterReceiver(noisyReceiver) }
+        focus.abandon()
+        scope.cancel()
+    }
+
+    // ---- headphones unplugged / audio focus ----------------------------------------------
+
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: android.content.Intent?) {
+            if (i?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) engine?.pause()
+        }
+    }
+
+    /** ExoPlayer manages audio focus itself; VLC doesn't, so do it here for VLC. */
+    private val focus = VlcAudioFocus(context) { engine }
+
+    init {
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, noisyReceiver,
+            android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        scope.launch {
+            snapshotFlow { engine }.filterNotNull().flatMapLatest { e -> e.state.map { e to it.isPlaying } }
+                .collectLatest { (e, playing) -> if (e.kind != EngineKind.EXO && playing) focus.request() }
+        }
     }
 
     private fun displayName(uri: Uri): String {

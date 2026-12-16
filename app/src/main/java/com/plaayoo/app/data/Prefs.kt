@@ -27,6 +27,10 @@ data class Settings(
     val folderSortDesc: Boolean = false,
     val videoSort: VideoSort = VideoSort.NAME,
     val videoSortDesc: Boolean = false,
+    val backgroundPlay: Boolean = false,
+    val equalizer: com.plaayoo.app.player.EqSettings = com.plaayoo.app.player.EqSettings(),
+    val subtitleStyle: com.plaayoo.app.player.SubtitleStyle = com.plaayoo.app.player.SubtitleStyle(),
+    val hiddenFolders: Set<String> = emptySet(),
 )
 
 /** Synchronous, tiny settings store: the player reads it on the startup path, so no async I/O. */
@@ -55,6 +59,20 @@ object Prefs {
         folderSortDesc = sp.getBoolean("folderSortDesc", false),
         videoSort = enumOf("videoSort", VideoSort.NAME),
         videoSortDesc = sp.getBoolean("videoSortDesc", false),
+        backgroundPlay = sp.getBoolean("bgPlay", false),
+        equalizer = com.plaayoo.app.player.EqSettings(
+            enabled = sp.getBoolean("eqOn", false),
+            preset = sp.getString("eqPreset", "Flat") ?: "Flat",
+            gains = sp.getString("eqGains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }
+                ?.takeIf { it.size == com.plaayoo.app.player.EQ_BANDS_HZ.size }
+                ?: List(com.plaayoo.app.player.EQ_BANDS_HZ.size) { 0f },
+        ),
+        subtitleStyle = com.plaayoo.app.player.SubtitleStyle(
+            sizeScale = sp.getFloat("subSize", 1f),
+            color = sp.getInt("subColor", 0xFFFFFFFF.toInt()),
+            background = sp.getBoolean("subBg", false),
+        ),
+        hiddenFolders = sp.getStringSet("hidden", emptySet())?.toSet() ?: emptySet(),
     )
 
     fun update(block: (Settings) -> Settings) {
@@ -71,6 +89,14 @@ object Prefs {
             .putBoolean("folderSortDesc", s.folderSortDesc)
             .putString("videoSort", s.videoSort.name)
             .putBoolean("videoSortDesc", s.videoSortDesc)
+            .putBoolean("bgPlay", s.backgroundPlay)
+            .putBoolean("eqOn", s.equalizer.enabled)
+            .putString("eqPreset", s.equalizer.preset)
+            .putString("eqGains", s.equalizer.gains.joinToString(","))
+            .putFloat("subSize", s.subtitleStyle.sizeScale)
+            .putInt("subColor", s.subtitleStyle.color)
+            .putBoolean("subBg", s.subtitleStyle.background)
+            .putStringSet("hidden", s.hiddenFolders)
             .apply()
     }
 }

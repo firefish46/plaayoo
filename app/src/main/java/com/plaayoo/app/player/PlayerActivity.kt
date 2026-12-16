@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
 import com.plaayoo.app.ui.theme.PlaayooTheme
 
 class PlayerActivity : ComponentActivity() {
@@ -47,7 +46,7 @@ class PlayerActivity : ComponentActivity() {
         hideSystemBars()
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        controller = PlayerController(this, lifecycleScope)
+        controller = PlaybackHolder.obtain(this)
         controller.onFinished = { finish() }
         handleIntent(intent)
 
@@ -66,6 +65,11 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        // Reopened from the media notification: keep playing what's already playing.
+        if (intent.action == ACTION_RESUME) {
+            if (controller.item == null) finish()
+            return
+        }
         val uri: Uri = intent.data ?: run { finish(); return }
         val forced = intent.getStringExtra(EXTRA_ENGINE)?.let { runCatching { EngineKind.valueOf(it) }.getOrNull() }
         controller.open(uri, intent.getStringExtra(EXTRA_TITLE), forced)
@@ -151,19 +155,75 @@ class PlayerActivity : ComponentActivity() {
         if (hasFocus) hideSystemBars()
     }
 
+    // ---- background play -------------------------------------------------------------
+
+    private var sessionFuture: com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>? = null
+
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    /** Binding a controller starts the media session (notification, lock screen, headset buttons). */
+    private fun connectSession() {
+        if (sessionFuture != null) return
+        val token = androidx.media3.session.SessionToken(this, android.content.ComponentName(this, PlaybackService::class.java))
+        sessionFuture = androidx.media3.session.MediaController.Builder(this, token).buildAsync()
+    }
+
+    private fun disconnectSession() {
+        sessionFuture?.let { androidx.media3.session.MediaController.releaseFuture(it) }
+        sessionFuture = null
+    }
+
+    fun setBackgroundPlay(on: Boolean) {
+        com.plaayoo.app.data.Prefs.update { it.copy(backgroundPlay = on) }
+        if (on) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            connectSession()
+            controller.show("Background play on")
+        } else {
+            disconnectSession()
+            stopService(Intent(this, PlaybackService::class.java))
+            controller.show("Background play off")
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        controller.setVideoEnabled(true)
+        if (com.plaayoo.app.data.Prefs.current.backgroundPlay) connectSession()
+    }
+
     override fun onStop() {
         super.onStop()
-        // Leaving the app (or closing the PiP window) pauses playback and saves the position.
-        controller.engine?.pause()
+        if (isInPictureInPictureMode) return
+        val keepPlaying = com.plaayoo.app.data.Prefs.current.backgroundPlay &&
+            controller.engine?.state?.value?.playWhenReady == true && !isFinishing
+        if (keepPlaying) {
+            // Screen off / home: audio continues, video decoding stops to save battery.
+            controller.setVideoEnabled(false)
+        } else {
+            controller.engine?.pause()
+        }
         controller.saveProgress()
     }
 
     override fun onDestroy() {
-        controller.release()
+        disconnectSession()
+        val playingInBackground = com.plaayoo.app.data.Prefs.current.backgroundPlay &&
+            controller.engine?.state?.value?.playWhenReady == true
+        if (isFinishing || !playingInBackground) {
+            // Back / close: stop playback entirely (like MX Player, background play is for home/screen-off).
+            PlaybackHolder.release(this)
+        } else {
+            // Screen destroyed while audio plays on: when the video ends, stop instead of finishing a dead screen.
+            controller.onFinished = { PlaybackHolder.release(applicationContext) }
+        }
         super.onDestroy()
     }
 
     companion object {
+        const val ACTION_RESUME = "com.plaayoo.app.action.RESUME"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ENGINE = "engine"
 

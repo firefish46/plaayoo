@@ -25,6 +25,9 @@ import com.plaayoo.app.data.Prefs
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val s by Prefs.settings.collectAsStateWithLifecycle()
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) {}
     Scaffold(
         topBar = { TopAppBar(navigationIcon = { BackIcon(onBack) }, title = { Text("Settings", fontWeight = FontWeight.Bold) }) },
     ) { padding ->
@@ -55,6 +58,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Header("Playback")
+            SwitchRow(
+                "Background play", s.backgroundPlay,
+                "Keep audio playing when you lock the screen or switch apps. Back still stops playback.",
+            ) { v ->
+                if (v && android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                Prefs.update { it.copy(backgroundPlay = v) }
+            }
             SwitchRow("Resume where you left off", s.resume) { v -> Prefs.update { it.copy(resume = v) } }
             SwitchRow("Play next video in folder", s.autoPlayNext) { v -> Prefs.update { it.copy(autoPlayNext = v) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

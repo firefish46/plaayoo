@@ -58,6 +58,17 @@ interface PlayerEngine {
     fun selectSubtitle(id: String?)
     fun addExternalSubtitle(uri: Uri)
 
+    /** Off while playing in the background: audio continues, nothing is decoded for the screen. */
+    fun setVideoEnabled(enabled: Boolean)
+
+    /** 1.0 = normal volume, up to 2.0 = 200 %. */
+    fun setVolumeBoost(gain: Float)
+    fun setEqualizer(eq: EqSettings)
+    /** Returns false when the engine must be restarted to apply it (VLC). */
+    fun setSubtitleStyle(style: SubtitleStyle): Boolean
+    /** Positive = subtitles later. */
+    fun setSubtitleDelay(ms: Long)
+
     fun release()
 }
 

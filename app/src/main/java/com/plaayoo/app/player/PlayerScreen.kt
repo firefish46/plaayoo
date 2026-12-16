@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.FastForward
@@ -104,7 +106,7 @@ private sealed interface Hud {
 
 private data class TapSeek(val side: Side, val totalSec: Int, val stamp: Long = System.nanoTime())
 
-enum class PlayerSheet { AUDIO, SUBTITLES, SPEED, DECODER }
+enum class PlayerSheet { AUDIO, SUBTITLES, SUBTITLE_STYLE, SPEED, DECODER, MORE, EQUALIZER }
 
 @Composable
 fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
@@ -296,7 +298,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                                 when (mode) {
                                     DragMode.SEEK -> { engine.setScrubbing(true); scrubbing = true }
                                     DragMode.BRIGHTNESS -> start = activity.brightness()
-                                    DragMode.VOLUME -> start = activity.volumeFraction()
+                                    DragMode.VOLUME -> start = if (controller.boost > 1f) controller.boost else activity.volumeFraction()
                                     else -> {}
                                 }
                                 if (mode == DragMode.NONE) continue
@@ -317,8 +319,11 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
                                     activity.setBrightness(v); hud = Hud.Brightness(v)
                                 }
                                 DragMode.VOLUME -> {
-                                    val v = (start - acc.y / (size.height * 0.7f)).coerceIn(0f, 1f)
-                                    activity.setVolumeFraction(v); hud = Hud.Volume(v)
+                                    // Past 100 % the swipe keeps going into volume boost (up to 200 %).
+                                    val v = (start - acc.y / (size.height * 0.7f)).coerceIn(0f, 2f)
+                                    activity.setVolumeFraction(v.coerceAtMost(1f))
+                                    controller.setVolumeBoost(v.coerceAtLeast(1f))
+                                    hud = Hud.Volume(v)
                                 }
                                 else -> {}
                             }
@@ -420,6 +425,7 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         PlayerSheets(
             sheet = s, state = st, controller = controller, activity = activity,
             onDismiss = { sheet = null; poke() },
+            onNavigate = { sheet = it },
         )
     }
 }
@@ -469,6 +475,7 @@ private fun Controls(
             TextButton(onClick = { onSheet(PlayerSheet.SPEED) }) {
                 Text("${trimSpeed(state.speed)}x", color = Color.White, fontWeight = FontWeight.Bold)
             }
+            IconButton(onClick = { onSheet(PlayerSheet.MORE) }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
         }
 
         // Centre transport
@@ -494,6 +501,7 @@ private fun Controls(
                 Text(formatDuration(position), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
                 SeekBar(
                     position = position, buffered = buffered, duration = state.durationMs,
+                    markA = controller.abStart, markB = controller.abEnd,
                     onScrubStart = onScrubStart, onScrub = onScrub, onScrubEnd = onScrubEnd,
                     modifier = Modifier.weight(1f),
                 )
@@ -508,6 +516,16 @@ private fun Controls(
                 IconButton(onClick = onScale) { Icon(Icons.Rounded.AspectRatio, "Scale", tint = Color.White) }
                 IconButton(onClick = { activity.toggleRotation() }) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
+                if (controller.abStart != null) {
+                    TextButton(onClick = { controller.clearAb() }) {
+                        Text(if (controller.abEnd != null) "A-B ✕" else "A… ✕", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (controller.sleepAt != null || controller.sleepAfterVideo) {
+                    IconButton(onClick = { onSheet(PlayerSheet.MORE) }) {
+                        Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 if (activity.canPip()) {
                     IconButton(onClick = { activity.enterPip() }) { Icon(Icons.Rounded.PictureInPictureAlt, "Picture in picture", tint = Color.White) }
                 }
@@ -580,7 +598,7 @@ private fun HudView(hud: Hud?, modifier: Modifier) {
             Text("[$sign${formatDuration(abs(hud.delta))}]", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
         }
         is Hud.Brightness -> LevelHud(Icons.Rounded.BrightnessMedium, hud.value, modifier)
-        is Hud.Volume -> LevelHud(if (hud.value == 0f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, hud.value, modifier)
+        is Hud.Volume -> LevelHud(if (hud.value == 0f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, hud.value, modifier, max = 2f)
         is Hud.Zoom -> Box(modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp)) {
             Text("${(hud.value * 100).roundToInt()}%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
@@ -588,18 +606,26 @@ private fun HudView(hud: Hud?, modifier: Modifier) {
 }
 
 @Composable
-private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier) {
+private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier, max: Float = 1f) {
     Row(
         modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
+        val boosting = value > 1f
         Box(Modifier.width(140.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f))) {
-            Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            Box(
+                Modifier.fillMaxWidth((value / max).coerceIn(0f, 1f)).fillMaxHeight()
+                    .background(if (boosting) Color(0xFFFFB547) else MaterialTheme.colorScheme.primary)
+            )
         }
         Spacer(Modifier.width(12.dp))
-        Text("${(value * 100).roundToInt()}", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.width(32.dp))
+        Text(
+            if (boosting) "Boost ${(value * 100).roundToInt()}%" else "${(value * 100).roundToInt()}",
+            color = if (boosting) Color(0xFFFFB547) else Color.White, fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(if (boosting) 96.dp else 32.dp),
+        )
     }
 }
 

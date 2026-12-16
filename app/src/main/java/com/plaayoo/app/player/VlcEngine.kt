@@ -19,7 +19,7 @@ import org.videolan.libvlc.util.VLCVideoLayout
  * Fallback engine: libVLC (libavcodec inside) for everything ExoPlayer can't play —
  * RealMedia, WMV/VC-1, XviD/DivX AVI, MPEG-2/VOB, odd audio and subtitle formats.
  */
-class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine {
+class VlcEngine(context: Context, private val hardware: Boolean, subtitleStyle: SubtitleStyle = SubtitleStyle()) : PlayerEngine {
     override val kind = if (hardware) EngineKind.VLC_HW else EngineKind.VLC_SW
     private val _state = MutableStateFlow(EngineState())
     override val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -34,10 +34,17 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
             "--avcodec-skip-idct=0",
             "--avcodec-threads=0",
             "--subsdec-encoding=",
-            "--freetype-rel-fontsize=16",
-            "--freetype-outline-thickness=4",
             "--no-stats",
-        ).apply { if (BuildConfig.DEBUG) add("-vv") },
+        ).apply {
+            // Subtitle look (libVLC reads these once, at creation). Smaller rel-fontsize = bigger text.
+            add("--freetype-rel-fontsize=${(16f / subtitleStyle.sizeScale).toInt().coerceIn(6, 24)}")
+            add("--freetype-color=${subtitleStyle.color and 0xFFFFFF}")
+            if (subtitleStyle.background) {
+                add("--freetype-background-opacity=180"); add("--freetype-background-color=0")
+                add("--freetype-outline-thickness=0")
+            } else add("--freetype-outline-thickness=4")
+            if (BuildConfig.DEBUG) add("-vv")
+        },
     )
     private val mp = MediaPlayer(libVlc)
     private var layout: VLCVideoLayout? = null
@@ -96,19 +103,35 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
         }
     }
 
+    private var videoWanted = true
+    private var hasMedia = false
+
+    override fun setVideoEnabled(enabled: Boolean) {
+        videoWanted = enabled
+        // VLC needs a surface before video is turned back on; otherwise wait for the view.
+        if (hasMedia && (!enabled || attached)) mp.setVideoTrackEnabled(enabled)
+    }
+
     override fun createView(context: Context): View = VLCVideoLayout(context).also { l ->
         layout = l
         l.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 if (released || attached) return
+                if (layout !== l) return
                 mp.attachViews(l, null, /* subtitles = */ true, /* textureView = */ false)
                 attached = true
-                pendingLoad?.invoke()
-                pendingLoad = null
+                if (pendingLoad != null) {
+                    pendingLoad?.invoke()
+                    pendingLoad = null
+                } else if (hasMedia && videoWanted) {
+                    mp.setVideoTrackEnabled(true)
+                }
             }
 
             override fun onViewDetachedFromWindow(v: View) {
-                if (attached && !released) {
+                if (attached && !released && layout === l) {
+                    // Screen closed while audio keeps playing: drop video before the surface goes.
+                    if (hasMedia) mp.setVideoTrackEnabled(false)
                     mp.detachViews()
                     attached = false
                 }
@@ -135,13 +158,16 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
                 ?.let { media.addOption(":audio-language=$it") }
             if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
             if (!playWhenReady) media.addOption(":start-paused")
+            // Next/previous from the notification while in the background: audio only.
+            if (!attached && !videoWanted) media.addOption(":no-video")
             mp.media = media
             media.release()
+            hasMedia = true
             lastTime = startMs
             mp.play()
             if (_state.value.speed != 1f) mp.rate = _state.value.speed
         }
-        if (attached) action() else pendingLoad = action
+        if (attached || !videoWanted) action() else pendingLoad = action
     }
 
     override fun play() {
@@ -172,6 +198,29 @@ class VlcEngine(context: Context, private val hardware: Boolean) : PlayerEngine 
     }
 
     override fun setScrubbing(enabled: Boolean) {}
+
+    private var vlcEqualizer: MediaPlayer.Equalizer? = null
+
+    override fun setVolumeBoost(gain: Float) {
+        mp.volume = (100 * gain).toInt().coerceIn(0, 200)
+    }
+
+    override fun setEqualizer(eq: EqSettings) {
+        if (!eq.enabled) { mp.setEqualizer(null); return }
+        val e = vlcEqualizer ?: MediaPlayer.Equalizer.create().also { vlcEqualizer = it }
+        for (i in 0 until MediaPlayer.Equalizer.getBandCount()) {
+            e.setAmp(i, eqGainAt(eq.gains, MediaPlayer.Equalizer.getBandFrequency(i)).coerceIn(-20f, 20f))
+        }
+        // Leave headroom when boosting so loud passages don't clip.
+        e.setPreAmp(-(eq.gains.maxOrNull() ?: 0f).coerceAtLeast(0f) * 0.6f)
+        mp.setEqualizer(e)
+    }
+
+    override fun setSubtitleStyle(style: SubtitleStyle): Boolean = false
+
+    override fun setSubtitleDelay(ms: Long) {
+        mp.setSpuDelay(ms * 1000)
+    }
 
     override fun setSpeed(speed: Float) {
         mp.rate = speed

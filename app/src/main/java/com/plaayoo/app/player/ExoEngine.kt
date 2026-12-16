@@ -50,8 +50,26 @@ class ExoEngine(context: Context) : PlayerEngine {
     private val externalSubs = mutableListOf<MediaItem.SubtitleConfiguration>()
     private var view: PlayerView? = null
 
+    private val subtitleDelay = SubtitleDelay()
+    private val audioSessionId: Int =
+        (appContext.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).generateAudioSessionId()
+    private val effects = ExoAudioEffects(audioSessionId)
+    private var subtitleStyle = SubtitleStyle()
+
     val player: ExoPlayer = run {
-        val renderers = DefaultRenderersFactory(appContext)
+        val renderers = object : DefaultRenderersFactory(appContext) {
+            override fun buildTextRenderers(
+                context: Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val built = java.util.ArrayList<androidx.media3.exoplayer.Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, built)
+                built.forEach { out += SubtitleOffsetRenderer(it, subtitleDelay) }
+            }
+        }
             // Device decoders first, FFmpeg for anything they can't handle.
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -82,6 +100,7 @@ class ExoEngine(context: Context) : PlayerEngine {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
+            .also { it.setAudioSessionId(audioSessionId) }
     }
 
     private val listener = object : Player.Listener {
@@ -209,24 +228,57 @@ class ExoEngine(context: Context) : PlayerEngine {
         else -> null
     }
 
+    override fun setVideoEnabled(enabled: Boolean) {
+        if (videoOutputEnabled == enabled) return
+        videoOutputEnabled = enabled
+        lastFrameNanos = System.nanoTime()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+            .build()
+    }
+
     override fun createView(context: Context): View = PlayerView(context).apply {
+        // A new screen (e.g. reopened from the notification) takes over from the old view.
+        this@ExoEngine.view?.player = null
         useController = false
         setShutterBackgroundColor(Color.BLACK)
         setKeepContentOnPlayerReset(true)
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        subtitleView?.apply {
-            setStyle(
-                CaptionStyleCompat(
-                    Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
-                    CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null,
-                )
-            )
-            setFractionalTextSize(0.058f)
-            setBottomPaddingFraction(0.06f)
-        }
         player = this@ExoEngine.player
         view = this
+        applySubtitleStyle()
     }
+
+    private fun applySubtitleStyle() {
+        val s = subtitleStyle
+        view?.subtitleView?.apply {
+            setStyle(
+                CaptionStyleCompat(
+                    s.color,
+                    if (s.background) 0xB3000000.toInt() else Color.TRANSPARENT,
+                    Color.TRANSPARENT,
+                    if (s.background) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                    Color.BLACK, null,
+                )
+            )
+            setApplyEmbeddedFontSizes(false)
+            setFractionalTextSize(0.058f * s.sizeScale)
+            setBottomPaddingFraction(0.06f)
+        }
+    }
+
+    override fun setSubtitleStyle(style: SubtitleStyle): Boolean {
+        subtitleStyle = style
+        applySubtitleStyle()
+        return true
+    }
+
+    override fun setSubtitleDelay(ms: Long) {
+        subtitleDelay.delayUs = ms * 1000
+    }
+
+    override fun setVolumeBoost(gain: Float) = effects.setBoost(gain)
+    override fun setEqualizer(eq: EqSettings) = effects.setEqualizer(eq)
 
     override fun load(uri: Uri, startMs: Long, playWhenReady: Boolean) {
         currentUri = uri
@@ -344,5 +396,6 @@ class ExoEngine(context: Context) : PlayerEngine {
         view?.player = null
         view = null
         player.release()
+        effects.release()
     }
 }
