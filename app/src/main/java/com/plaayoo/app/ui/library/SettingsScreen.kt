@@ -1,5 +1,9 @@
 package com.plaayoo.app.ui.library
 
+import androidx.compose.foundation.border
+
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +44,7 @@ fun SettingsScreen(onBack: () -> Unit, onNetwork: () -> Unit) {
                 "Popups and player overlays become translucent frosted glass" +
                     if (android.os.Build.VERSION.SDK_INT >= 31) " with background blur" else "",
             ) { v -> Prefs.update { it.copy(glassTheme = v) } }
+            FolderIconPicker(s.folderIcon) { v -> Prefs.update { it.copy(folderIcon = v) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Header("Decoder")
@@ -155,4 +160,33 @@ private fun Header(text: String) {
         text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
     )
+}
+
+@androidx.compose.runtime.Composable
+private fun FolderIconPicker(selected: com.plaayoo.app.data.FolderIconStyle, onSelect: (com.plaayoo.app.data.FolderIconStyle) -> Unit) {
+    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        androidx.compose.material3.Text("Folder icon", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            com.plaayoo.app.data.FolderIconStyle.entries.forEach { style ->
+                val on = style == selected
+                val cs = androidx.compose.material3.MaterialTheme.colorScheme
+                androidx.compose.foundation.layout.Column(
+                    Modifier.weight(1f)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                        .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                        .clickable { onSelect(style) }
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                ) {
+                    FolderIcon(style, 44.dp)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
+                    androidx.compose.material3.Text(
+                        style.label, style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                        color = if (on) cs.primary else cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
 }

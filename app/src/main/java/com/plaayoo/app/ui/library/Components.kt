@@ -93,9 +93,9 @@ fun VideoThumbnail(video: Video, progress: Float, isNew: Boolean, modifier: Modi
             Text(
                 "NEW",
                 Modifier.align(Alignment.TopStart).padding(4.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                    .background(com.plaayoo.app.ui.theme.Accent, RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp, vertical = 1.dp),
-                color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black,
+                color = com.plaayoo.app.ui.theme.OnAccent, fontSize = 9.sp, fontWeight = FontWeight.Black,
             )
         }
         if (video.durationMs > 0) {
@@ -111,7 +111,7 @@ fun VideoThumbnail(video: Video, progress: Float, isNew: Boolean, modifier: Modi
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.4f)))
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(com.plaayoo.app.ui.theme.accentGradient()),
             )
         }
     }
@@ -183,19 +183,11 @@ fun VideoGridItem(video: Video, progress: Float, isNew: Boolean, onClick: () -> 
 }
 
 @Composable
-fun FolderRow(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+fun FolderRow(folder: Folder, newCount: Int, iconStyle: com.plaayoo.app.data.FolderIconStyle, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.combinedClickableCompat(onClick, onLongClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = {
-            Box(
-                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-            }
-        },
+        leadingContent = { FolderIcon(iconStyle) },
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -208,7 +200,7 @@ fun FolderRow(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onCli
                         "$newCount NEW",
                         Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 1.dp),
-                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black,
                     )
                 }
             }
@@ -223,7 +215,7 @@ fun FolderRow(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onCli
 }
 
 @Composable
-fun FolderGridItem(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+fun FolderGridItem(folder: Folder, newCount: Int, iconStyle: com.plaayoo.app.data.FolderIconStyle, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick, onLongClick).padding(6.dp)) {
         Box {
             VideoThumbnail(folder.videos.maxBy { it.dateModified }, 0f, false, Modifier.fillMaxWidth())
@@ -233,7 +225,7 @@ fun FolderGridItem(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, 
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Folder, null, Modifier.size(12.dp), tint = Color.White)
+                FolderBadgeIcon(iconStyle)
                 Spacer(Modifier.width(4.dp))
                 Text("${folder.videos.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
@@ -241,9 +233,9 @@ fun FolderGridItem(folder: Folder, newCount: Int, onLongClick: () -> Unit = {}, 
                 Text(
                     "$newCount NEW",
                     Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                        .background(com.plaayoo.app.ui.theme.Accent, RoundedCornerShape(6.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
-                    color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black,
+                    color = com.plaayoo.app.ui.theme.OnAccent, fontSize = 9.sp, fontWeight = FontWeight.Black,
                 )
             }
         }

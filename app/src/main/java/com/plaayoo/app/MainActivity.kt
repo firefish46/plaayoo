@@ -28,7 +28,11 @@ import com.plaayoo.app.ui.network.BrowseScreen
 import com.plaayoo.app.ui.network.NetworkScreen
 
 class MainActivity : ComponentActivity() {
+    companion object { const val EXTRA_OPEN_FOLDER = "openFolder" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A fresh start from the player's Back: reopen the folder the video was in.
+        val openFolder = if (savedInstanceState == null) intent.getStringExtra(EXTRA_OPEN_FOLDER) else null
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
@@ -37,6 +41,9 @@ class MainActivity : ComponentActivity() {
             PlaayooTheme {
                 PermissionGate {
                     val nav = rememberNavController()
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        if (openFolder != null && (nav.currentDestination?.route ?: "folders") == "folders") nav.navigate("folder/${Uri.encode(openFolder)}")
+                    }
                     androidx.compose.foundation.layout.Box(
                         androidx.compose.ui.Modifier.fillMaxSize().blurBehindSheets()
                     ) {

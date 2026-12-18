@@ -1,5 +1,20 @@
 package com.plaayoo.app.player
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
+import com.plaayoo.app.ui.theme.glassEnabled
+import com.plaayoo.app.ui.theme.overlaySurface
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -115,11 +130,12 @@ fun SeekBar(
         if (markA != null && duration > 0) {
             val ax = size.width * (markA.toFloat() / duration).coerceIn(0f, 1f)
             val bx = markB?.let { size.width * (it.toFloat() / duration).coerceIn(0f, 1f) }
-            if (bx != null) drawRect(Color(0x66FFB547), Offset(ax, y - h * 1.5f), Size(bx - ax, h * 3))
-            drawRect(Color(0xFFFFB547), Offset(ax - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
-            if (bx != null) drawRect(Color(0xFFFFB547), Offset(bx - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
+            if (bx != null) drawRect(Color(0x66DDEFA2), Offset(ax, y - h * 1.5f), Size(bx - ax, h * 3))
+            drawRect(Color(0xFFDDEFA2), Offset(ax - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
+            if (bx != null) drawRect(Color(0xFFDDEFA2), Offset(bx - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
         }
-        drawRoundRect(accent, Offset(0f, y - h / 2), Size(size.width * fraction, h), r)
+        // Gradient spans the whole bar, so the colour under the playhead shows how far in you are.
+        drawRoundRect(com.plaayoo.app.ui.theme.accentGradient(size.width), Offset(0f, y - h / 2), Size(size.width * fraction, h), r)
         drawCircle(accent, thumb.toPx(), Offset(size.width * fraction, y))
     }
 }
@@ -359,5 +375,65 @@ private fun Title(text: String) {
 private fun Empty(text: String) {
     Box(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Locked-screen unlock: drag the lock knob to the end of the track. A slide can't happen by
+ * accident the way a tap can (pocket, palm, a kid's hand).
+ */
+@Composable
+fun SwipeToUnlock(onUnlock: () -> Unit, onInteract: () -> Unit, modifier: Modifier = Modifier) {
+    val trackWidth = 232.dp
+    val knob = 52.dp
+    val inset = 4.dp
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val maxPx = with(density) { (trackWidth - knob - inset * 2).toPx() }
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val fraction = (offset.value / maxPx).coerceIn(0f, 1f)
+    Box(
+        modifier.width(trackWidth).height(knob + inset * 2)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .overlaySurface(androidx.compose.foundation.shape.CircleShape, glassEnabled()),
+    ) {
+        Text(
+            "Slide to unlock  ›››",
+            Modifier.align(Alignment.Center).padding(start = knob * 0.8f).graphicsLayer { alpha = 1f - fraction },
+            color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        )
+        Box(
+            Modifier.padding(inset)
+                .offset { androidx.compose.ui.unit.IntOffset(offset.value.roundToInt(), 0) }
+                .size(knob)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(com.plaayoo.app.ui.theme.accentGradient())
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { onInteract() },
+                        onDragEnd = {
+                            scope.launch {
+                                if (offset.value > maxPx * 0.85f) {
+                                    offset.animateTo(maxPx)
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    onUnlock()
+                                } else offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.6f))
+                            }
+                        },
+                        onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                    ) { change, dx ->
+                        change.consume()
+                        onInteract()
+                        scope.launch { offset.snapTo((offset.value + dx).coerceIn(0f, maxPx)) }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (fraction > 0.85f) Icons.Rounded.LockOpen else Icons.Rounded.Lock, "Slide to unlock",
+                tint = com.plaayoo.app.ui.theme.OnAccent,
+            )
+        }
     }
 }

@@ -45,13 +45,19 @@ class PlayerActivity : ComponentActivity() {
         hideSystemBars()
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        // The player has its own task (for picture-in-picture). Reopened from Recents there is
-        // nothing beneath it, so Back would leave the app: go to the library instead.
+        // The player has its own task (for picture-in-picture), so on Back bring the library's
+        // task forward. Using the launcher intent + SINGLE_TOP reuses the existing library
+        // exactly where it was (the folder the video came from) instead of opening a new one.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (fromApp && isTaskRoot) {
-                    startActivity(Intent(this@PlayerActivity, com.plaayoo.app.MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (fromApp) {
+                    val folder = controller.item?.uri?.let { com.plaayoo.app.data.MediaRepository.library.value.videoByUri[it]?.folderId }
+                    packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        // Only used if the library was closed and has to start fresh.
+                        if (folder != null) launch.putExtra(com.plaayoo.app.MainActivity.EXTRA_OPEN_FOLDER, folder)
+                        startActivity(launch)
+                    }
                 }
                 finish()
             }

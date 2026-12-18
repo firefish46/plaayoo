@@ -88,7 +88,7 @@ fun PermissionGate(content: @Composable () -> Unit) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Rounded.VideoLibrary, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.plaayoo.app.R.drawable.app_icon_full), null, Modifier.size(88.dp))
                 Spacer(Modifier.height(20.dp))
                 Text("Let plaayoo find your videos", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))

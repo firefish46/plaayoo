@@ -31,9 +31,9 @@ import com.plaayoo.app.ui.theme.PlayfulIconCanvas
 
 /** "Continue watching": up to 5 recently played videos as sliding cards. */
 @Composable
-fun RecentlyPlayed(videos: List<Video>) {
+fun RecentlyPlayed(videos: List<Video>, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    Column(Modifier.padding(top = 10.dp, bottom = 4.dp)) {
+    Column(modifier.padding(top = 10.dp, bottom = 4.dp)) {
         Text(
             "Continue watching", Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
@@ -94,7 +94,7 @@ fun HelpSheet(onDismiss: () -> Unit) {
             "HW" to "Switch decoder: ExoPlayer (hardware) or VLC, if a video won't play right",
             "Subtitles" to "Pick a track, load a file, download online, change size, colour and delay",
             "⋮ More" to "Background play, volume boost, equalizer, A-B repeat, sleep timer",
-            "Lock" to "Ignore touches (tap the lock to unlock)",
+            "Lock" to "Ignore touches — tap the screen, then slide the lock to unlock",
             "Rotate" to "Cycles fit video → auto-rotate → landscape → portrait",
             "Fit / crop" to "Cycles fit, crop and stretch — remembered",
         )
@@ -104,7 +104,9 @@ fun HelpSheet(onDismiss: () -> Unit) {
             "Background play" to "With it on, audio keeps going when you lock the screen; Back still stops",
             "Online subtitles" to "Needs a free OpenSubtitles API key (Settings → Online subtitles)",
             "Network streams" to "Experimental: Settings → Experimental",
+            "Folder icons" to "Pick plaayoo, outline or classic in Settings → Appearance",
         )
+        DeveloperCredit()
     }
 }
 

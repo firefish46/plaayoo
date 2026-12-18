@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -84,21 +86,13 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
             .filter { it.folderId !in settings.hiddenFolders }.take(5)
     }
     var showHelp by rememberSaveable { mutableStateOf(false) }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
     Scaffold(
         topBar = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                 // Header: just the logo.
-                Text(
-                    buildAnnotatedString {
-                        append("pla")
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("ay") }
-                        append("oo")
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
-                )
+                PlaayooLogo(30.dp, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp))
                 // Tools on their own row, evenly spaced.
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
@@ -126,19 +120,30 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
             when {
                 !lib.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 folders.isEmpty() -> EmptyState("No videos yet", "Videos you download or record will show up here.")
-                settings.gridView -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(168.dp),
-                    contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 96.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (recents.isNotEmpty()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { RecentlyPlayed(recents) }
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
-                    items(folders, key = { it.id }) { f -> FolderGridItem(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
-                }
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                    if (recents.isNotEmpty()) item(key = "recent") { RecentlyPlayed(recents) }
-                    item { Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }) }
-                    items(folders, key = { it.id }) { f -> FolderRow(f, newCounts[f.id] ?: 0, { folderActions = f }) { onOpenFolder(f.id) } }
+                else -> {
+                    // One grid for both views (list = one column), so Continue watching and the
+                    // summary keep their exact place, and their scroll, when switching views.
+                    val grid = settings.gridView
+                    val edge = if (grid) 10.dp else 0.dp
+                    LazyVerticalGrid(
+                        columns = if (grid) GridCells.Adaptive(168.dp) else GridCells.Fixed(1),
+                        state = gridState,
+                        contentPadding = PaddingValues(edge, 4.dp, edge, 96.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (recents.isNotEmpty()) {
+                            item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+                                RecentlyPlayed(recents, Modifier.fullBleed(edge))
+                            }
+                        }
+                        item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
+                            Summary(folders.sumOf { it.videos.size }, folders.size, folders.sumOf { it.totalSize }, Modifier.fullBleed(edge))
+                        }
+                        items(folders, key = { it.id }) { f ->
+                            if (grid) FolderGridItem(f, newCounts[f.id] ?: 0, settings.folderIcon, { folderActions = f }) { onOpenFolder(f.id) }
+                            else FolderRow(f, newCounts[f.id] ?: 0, settings.folderIcon, { folderActions = f }) { onOpenFolder(f.id) }
+                        }
+                    }
                 }
             }
         }
@@ -160,11 +165,19 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
     }
 }
 
+/** Undo the grid's side padding, so full-width rows sit exactly where they do in list view. */
+fun Modifier.fullBleed(edge: androidx.compose.ui.unit.Dp): Modifier = if (edge.value == 0f) this else layout { m, c ->
+    val e = edge.roundToPx()
+    val w = c.maxWidth + 2 * e
+    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+    layout(c.maxWidth, p.height) { p.place(-e, 0) }
+}
+
 @Composable
-private fun Summary(videos: Int, folders: Int, size: Long) {
+private fun Summary(videos: Int, folders: Int, size: Long, modifier: Modifier = Modifier) {
     Text(
         "$videos videos  ·  $folders folders  ·  ${formatSize(size)}",
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

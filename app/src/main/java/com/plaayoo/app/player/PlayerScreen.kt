@@ -72,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -164,7 +165,9 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         }
     }
     LaunchedEffect(tapSeek) { if (tapSeek != null) { delay(800); tapSeek = null } }
-    LaunchedEffect(lockHint) { if (lockHint) { delay(2_500); lockHint = false } }
+    var lockTouch by remember { mutableIntStateOf(0) }
+    // Hide the unlock slider after a few quiet seconds (not while it's being dragged).
+    LaunchedEffect(lockHint, lockTouch) { if (lockHint) { delay(3_000); lockHint = false } }
     LaunchedEffect(controller.resumedAt) { if (controller.resumedAt != null) { delay(6_000); controller.resumedAt = null } }
     LaunchedEffect(st.buffering, st.playWhenReady) {
         showSpinner = false
@@ -386,12 +389,15 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         }
 
         // ---------- Lock ----------
-        AnimatedVisibility(locked && lockHint, Modifier.align(Alignment.CenterStart).windowInsetsPadding(controlInsets()).padding(24.dp), enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).overlaySurface(CircleShape, glassEnabled())
-                    .clickable { locked = false; lockHint = false; controlsVisible = true; poke() },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Lock, "Unlock", tint = Color.White) }
+        AnimatedVisibility(
+            locked && lockHint,
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(controlInsets()).padding(bottom = 40.dp),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            SwipeToUnlock(
+                onUnlock = { locked = false; lockHint = false; controlsVisible = true; poke() },
+                onInteract = { lockTouch++ },
+            )
         }
 
         // ---------- Notices ----------
@@ -522,21 +528,8 @@ private fun Controls(
                     modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { onToggleRemaining() }.padding(horizontal = 6.dp),
                 )
             }
+            // Every button sits on the right, under the thumb when holding the phone one-handed.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onLock) { Icon(Icons.Rounded.LockOpen, "Lock", tint = Color.White) }
-                IconButton(onClick = onScale) { Icon(Icons.Rounded.AspectRatio, "Scale", tint = Color.White) }
-                val rotation = com.plaayoo.app.data.Prefs.settings.collectAsStateWithLifecycle().value.rotation
-                IconButton(onClick = { activity.cycleRotation() }) {
-                    Icon(
-                        when (rotation) {
-                            com.plaayoo.app.data.RotationMode.VIDEO -> Icons.Rounded.SmartDisplay
-                            com.plaayoo.app.data.RotationMode.AUTO -> Icons.Rounded.ScreenRotation
-                            com.plaayoo.app.data.RotationMode.LANDSCAPE -> Icons.Rounded.StayCurrentLandscape
-                            com.plaayoo.app.data.RotationMode.PORTRAIT -> Icons.Rounded.StayCurrentPortrait
-                        },
-                        rotation.label, tint = Color.White,
-                    )
-                }
                 Spacer(Modifier.weight(1f))
                 if (controller.abStart != null) {
                     TextButton(onClick = { controller.clearAb() }) {
@@ -550,6 +543,20 @@ private fun Controls(
                 }
                 if (activity.canPip()) {
                     IconButton(onClick = { activity.enterPip() }) { Icon(Icons.Rounded.PictureInPictureAlt, "Picture in picture", tint = Color.White) }
+                }
+                IconButton(onClick = onLock) { Icon(Icons.Rounded.LockOpen, "Lock", tint = Color.White) }
+                IconButton(onClick = onScale) { Icon(Icons.Rounded.AspectRatio, "Scale", tint = Color.White) }
+                val rotation = com.plaayoo.app.data.Prefs.settings.collectAsStateWithLifecycle().value.rotation
+                IconButton(onClick = { activity.cycleRotation() }) {
+                    Icon(
+                        when (rotation) {
+                            com.plaayoo.app.data.RotationMode.VIDEO -> Icons.Rounded.SmartDisplay
+                            com.plaayoo.app.data.RotationMode.AUTO -> Icons.Rounded.ScreenRotation
+                            com.plaayoo.app.data.RotationMode.LANDSCAPE -> Icons.Rounded.StayCurrentLandscape
+                            com.plaayoo.app.data.RotationMode.PORTRAIT -> Icons.Rounded.StayCurrentPortrait
+                        },
+                        rotation.label, tint = Color.White,
+                    )
                 }
             }
         }
@@ -639,7 +646,10 @@ private fun LevelHud(icon: ImageVector, value: Float, modifier: Modifier, max: F
         Box(Modifier.width(140.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f))) {
             Box(
                 Modifier.fillMaxWidth((value / max).coerceIn(0f, 1f)).fillMaxHeight()
-                    .background(if (boosting) Color(0xFFFFB547) else MaterialTheme.colorScheme.primary)
+                    .then(
+                        if (boosting) Modifier.background(Color(0xFFFFB547))
+                        else Modifier.background(com.plaayoo.app.ui.theme.accentGradient())
+                    )
             )
         }
         Spacer(Modifier.width(12.dp))

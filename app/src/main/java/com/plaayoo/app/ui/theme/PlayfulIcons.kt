@@ -45,7 +45,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class PlayfulIcon { SEARCH, GRID, LIST, SORT, HELP, SETTINGS, PLAY }
+enum class PlayfulIcon { SEARCH, GRID, LIST, SORT, HELP, SETTINGS, PLAY, FOLDER }
 
 /**
  * Hand-drawn stroke icons (outline by default) that react with a small animation when
@@ -146,6 +146,19 @@ fun PlayfulIconCanvas(icon: PlayfulIcon, color: Color, accent: Color, t: Float, 
             }
             PlayfulIcon.SETTINGS -> rotate(90f * t) { // 8 spokes: identical every 45°, so it ends where it started
                 gear(color, accent, s, stroke)
+            }
+            PlayfulIcon.FOLDER -> {
+                // Outline version of the plaayoo folder: two stacked "files" above a card with a play mark.
+                val lift = s * 0.05f * sin(PI * t).toFloat()
+                drawLine(color, Offset(s * 0.3f, s * 0.08f - lift), Offset(s * 0.7f, s * 0.08f - lift), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(s * 0.2f, s * 0.21f - lift * 0.5f), Offset(s * 0.8f, s * 0.21f - lift * 0.5f), stroke.width, StrokeCap.Round)
+                drawRoundRect(color, Offset(s * 0.06f, s * 0.33f), Size(s * 0.88f, s * 0.6f), CornerRadius(s * 0.1f), style = stroke)
+                rotate(-10f * wave, Offset(s * 0.52f, s * 0.63f)) {
+                    val p = Path().apply {
+                        moveTo(s * 0.42f, s * 0.5f); lineTo(s * 0.64f, s * 0.63f); lineTo(s * 0.42f, s * 0.76f); close()
+                    }
+                    drawPath(p, accent, style = Stroke(stroke.width * 0.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
             }
             PlayfulIcon.PLAY -> {
                 val p = Path().apply {

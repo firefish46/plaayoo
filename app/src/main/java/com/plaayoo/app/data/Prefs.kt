@@ -18,6 +18,8 @@ enum class RotationMode(val label: String) {
     VIDEO("Rotation: fit video"), AUTO("Auto-rotate"), LANDSCAPE("Landscape"), PORTRAIT("Portrait"),
 }
 
+enum class FolderIconStyle(val label: String) { PLAAYOO("plaayoo"), OUTLINE("Outline"), CLASSIC("Classic") }
+
 enum class FolderSort(val label: String) { NAME("Name"), COUNT("Video count"), DATE("Date"), SIZE("Size") }
 enum class VideoSort(val label: String) { NAME("Name"), DATE("Date"), SIZE("Size"), DURATION("Length") }
 
@@ -46,6 +48,7 @@ data class Settings(
     val subLanguages: Set<String> = defaultSubLanguages(),
     /** Last fit/crop/stretch choice (name of player.ScaleMode). */
     val scaleMode: String = "FIT",
+    val folderIcon: FolderIconStyle = FolderIconStyle.PLAAYOO,
 )
 
 fun defaultSubLanguages(): Set<String> =
@@ -97,6 +100,7 @@ object Prefs {
         osUser = sp.getString("osUser", "") ?: "",
         osPassword = sp.getString("osPass", "") ?: "",
         scaleMode = sp.getString("scale", "FIT") ?: "FIT",
+        folderIcon = enumOf("folderIcon", FolderIconStyle.PLAAYOO),
         subLanguages = sp.getStringSet("subLangs", null)?.toSet()?.takeIf { it.isNotEmpty() } ?: defaultSubLanguages(),
     )
 
@@ -129,6 +133,7 @@ object Prefs {
             .putString("osPass", s.osPassword)
             .putStringSet("subLangs", s.subLanguages)
             .putString("scale", s.scaleMode)
+            .putString("folderIcon", s.folderIcon.name)
             .apply()
     }
 }
