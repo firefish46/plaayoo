@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +48,7 @@ fun RecentlyPlayed(videos: List<Video>, modifier: Modifier = Modifier) {
                     Modifier.width(196.dp).clip(RoundedCornerShape(12.dp))
                         .clickable { ctx.openPlayer(v) }.padding(4.dp),
                 ) {
-                    VideoThumbnail(v, progress, isNew = false)
+                    VideoThumbnail(v, progress, isNew = false, image = resumeFrameModel(v))
                     Spacer(Modifier.height(6.dp))
                     Text(
                         v.title.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -99,12 +101,20 @@ fun HelpSheet(onDismiss: () -> Unit) {
             "Fit / crop" to "Cycles fit, crop and stretch — remembered",
         )
         HelpSection(
+            "Binge",
+            "Binge button" to "Shows only your movies and series, with episodes grouped into shows",
+            "How it decides" to "File names (S01E02, year, 1080p WEB-DL…), length, shape and folder — camera, WhatsApp and screen recordings are left out",
+            "Wrong guess?" to "Long-press a video → Add to / Remove from Binge. It learns which folders hold films",
+            "History" to "Near the end of a movie or episode, plaayoo offers to save it under a name you choose. Export / import the list from the History screen",
+        )
+        HelpSection(
             "Good to know",
             "Resume" to "Videos continue where you stopped; recent ones are under Continue watching",
             "Background play" to "With it on, audio keeps going when you lock the screen; Back still stops",
             "Online subtitles" to "Needs a free OpenSubtitles API key (Settings → Online subtitles)",
             "Network streams" to "Experimental: Settings → Experimental",
             "Folder icons" to "Pick plaayoo, outline or classic in Settings → Appearance",
+            "Share to plaayoo" to "Share a video from any app (gallery, Telegram, files) and pick plaayoo to play it",
         )
         DeveloperCredit()
     }
@@ -120,6 +130,21 @@ private fun HelpSection(title: String, vararg rows: Pair<String, String>) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 5.dp)) {
             Text(what, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The exact frame where you stopped, if one was saved; otherwise null (normal thumbnail). */
+@Composable
+fun resumeFrameModel(v: Video): Any? {
+    val ctx = LocalContext.current
+    val version by com.plaayoo.app.data.ResumeFrames.version.collectAsStateWithLifecycle()
+    return androidx.compose.runtime.remember(v.uri, version) {
+        com.plaayoo.app.data.ResumeFrames.frame(v.uri)?.let { (file, pos) ->
+            coil3.request.ImageRequest.Builder(ctx).data(file)
+                .memoryCacheKey("resume:${v.uri}:$pos")
+                .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                .build()
         }
     }
 }

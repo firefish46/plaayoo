@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -45,7 +46,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class PlayfulIcon { SEARCH, GRID, LIST, SORT, HELP, SETTINGS, PLAY, FOLDER }
+enum class PlayfulIcon { SEARCH, GRID, LIST, SORT, HELP, SETTINGS, PLAY, FOLDER, BINGE, HISTORY }
 
 /**
  * Hand-drawn stroke icons (outline by default) that react with a small animation when
@@ -58,6 +59,8 @@ fun PlayfulToolButton(
     index: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Drawn on a glowing gradient chip (used for Binge while it's on). */
+    highlighted: Boolean = false,
 ) {
     val tap = remember { Animatable(1f) }
     val entrance = remember { Animatable(0f) }
@@ -82,8 +85,19 @@ fun PlayfulToolButton(
         val t = tap.value
         val bounce = sin(PI * t).toFloat() * (1f - t) // 0 at rest
         PlayfulIconCanvas(
-            icon, color, accent, t, 26.dp,
-            Modifier.graphicsLayer {
+            icon, if (highlighted) OnAccent else color, if (highlighted) Color(0xFF0E5A00) else accent, t, 26.dp,
+            Modifier
+                .then(
+                    if (highlighted) Modifier.drawBehind {
+                        drawRoundRect(
+                            androidx.compose.ui.graphics.Brush.linearGradient(AccentGradientColors),
+                            topLeft = Offset(-size.width * 0.28f, -size.height * 0.16f),
+                            size = Size(size.width * 1.56f, size.height * 1.32f),
+                            cornerRadius = CornerRadius(size.height * 0.66f),
+                        )
+                    } else Modifier
+                )
+                .graphicsLayer {
                 val e = entrance.value
                 scaleX = e * (1f + 0.22f * bounce); scaleY = e * (1f + 0.22f * bounce)
                 alpha = e.coerceIn(0f, 1f)
@@ -159,6 +173,34 @@ fun PlayfulIconCanvas(icon: PlayfulIcon, color: Color, accent: Color, t: Float, 
                     }
                     drawPath(p, accent, style = Stroke(stroke.width * 0.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
+            }
+            PlayfulIcon.BINGE -> {
+                // Popcorn bucket: kernels hop when tapped.
+                val hop = s * 0.09f * sin(PI * t).toFloat()
+                val bucket = Path().apply {
+                    moveTo(s * 0.2f, s * 0.44f); lineTo(s * 0.8f, s * 0.44f)
+                    lineTo(s * 0.7f, s * 0.92f); lineTo(s * 0.3f, s * 0.92f); close()
+                }
+                drawPath(bucket, color, style = stroke)
+                drawLine(accent, Offset(s * 0.42f, s * 0.5f), Offset(s * 0.44f, s * 0.86f), stroke.width * 0.8f, StrokeCap.Round)
+                drawLine(accent, Offset(s * 0.58f, s * 0.5f), Offset(s * 0.56f, s * 0.86f), stroke.width * 0.8f, StrokeCap.Round)
+                val r = s * 0.12f
+                for ((i, cx) in listOf(0.31f, 0.5f, 0.69f).withIndex()) {
+                    val cy = s * (if (i == 1) 0.27f else 0.35f) - hop * (if (i == 1) 1.4f else 0.8f)
+                    drawArc(color, 160f, 220f, false, Offset(s * cx - r, cy - r), Size(r * 2, r * 2), style = stroke)
+                }
+            }
+            PlayfulIcon.HISTORY -> {
+                // Clock with a rewind arrow; the hand sweeps back when tapped.
+                val c = Offset(s / 2, s / 2)
+                drawArc(color, -60f, 300f, false, Offset(s * 0.12f, s * 0.12f), Size(s * 0.76f, s * 0.76f), style = stroke)
+                val tip = Offset(s * 0.69f, s * 0.17f)
+                drawLine(color, tip, Offset(tip.x + s * 0.13f, tip.y + s * 0.02f), stroke.width, StrokeCap.Round)
+                drawLine(color, tip, Offset(tip.x + s * 0.01f, tip.y + s * 0.13f), stroke.width, StrokeCap.Round)
+                rotate(-360f * t, c) {
+                    drawLine(accent, c, Offset(c.x, s * 0.29f), stroke.width, StrokeCap.Round)
+                }
+                drawLine(accent, c, Offset(s * 0.64f, s * 0.6f), stroke.width, StrokeCap.Round)
             }
             PlayfulIcon.PLAY -> {
                 val p = Path().apply {

@@ -105,8 +105,15 @@ class PlayerController(private val context: Context) {
         play(playlist[index], forced)
     }
 
+    /** Several videos shared at once: play them in order. */
+    fun openList(uris: List<Uri>) {
+        playlist = uris.map { PlayItem(it, MediaRepository.library.value.videoByUri[it]?.title ?: displayName(it)) }
+        index = 0
+        play(playlist[0])
+    }
+
     private fun play(next: PlayItem, forced: EngineKind? = null, startOverride: Long? = null) {
-        saveProgress()
+        saveProgress(grabFrame = true)
         item = next
         fatalError = null
         triedEngines.clear()
@@ -464,17 +471,22 @@ class PlayerController(private val context: Context) {
         noticeJob = scope.launch { delay(1_600); notice = null }
     }
 
-    fun saveProgress() {
+    /** [grabFrame]: also save a picture of the current frame for Continue watching (on stop/exit, not the periodic save). */
+    fun saveProgress(grabFrame: Boolean = false) {
         val e = engine ?: return
         val it = item ?: return
         val st = e.state.value
-        if (st.durationMs > 0 && st.failure == null) ResumeStore.save(it.uri, e.currentPosition(), st.durationMs)
+        if (st.durationMs > 0 && st.failure == null) {
+            val pos = e.currentPosition()
+            ResumeStore.save(it.uri, pos, st.durationMs)
+            if (grabFrame) com.plaayoo.app.data.ResumeFrames.capture(it.uri, pos, st.durationMs)
+        }
     }
 
     fun resumeLabel(): String? = resumedAt?.let { "Resumed at ${formatDuration(it)}" }
 
     fun release() {
-        saveProgress()
+        saveProgress(grabFrame = true)
         engine?.release()
         engine = null
         runCatching { context.unregisterReceiver(noisyReceiver) }

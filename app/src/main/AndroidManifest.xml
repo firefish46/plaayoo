@@ -56,6 +56,21 @@
             android:taskAffinity="com.plaayoo.app.player"
             android:autoRemoveFromRecents="true"
             android:theme="@style/Theme.Plaayoo.Player">
+            <!-- "Share -> plaayoo" from galleries, file managers, chat apps -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/mp4" />
+                <data android:mimeType="application/x-mpegURL" />
+            </intent-filter>
             <!-- "Open with plaayoo" from file managers, galleries, browsers' downloads -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

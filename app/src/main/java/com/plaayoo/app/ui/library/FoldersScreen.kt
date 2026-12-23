@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -69,7 +71,13 @@ import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
+fun FoldersScreen(
+    onOpenFolder: (String) -> Unit,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onOpenShow: (String) -> Unit,
+    onHistory: () -> Unit,
+) {
     val ctx = LocalContext.current
     val lib by MediaRepository.library.collectAsStateWithLifecycle()
     val settings by Prefs.settings.collectAsStateWithLifecycle()
@@ -81,13 +89,20 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
     var folderActions by remember { mutableStateOf<com.plaayoo.app.data.Folder?>(null) }
     val newCounts = remember(lib.folders, resumeVersion) { lib.folders.associate { f -> f.id to f.videos.count { it.isNew() } } }
     // Up to 5 recently played videos that still exist and aren't in hidden folders.
-    val recents = remember(lib, resumeVersion, settings.hiddenFolders) {
+    val allRecents = remember(lib, resumeVersion, settings.hiddenFolders) {
         ResumeStore.recent().mapNotNull { lib.videoByUri[it] }
-            .filter { it.folderId !in settings.hiddenFolders }.take(5)
+            .filter { it.folderId !in settings.hiddenFolders }
     }
+    val recents = remember(allRecents) { allRecents.take(5) }
+    val binge by com.plaayoo.app.data.BingeStore.enabled.collectAsStateWithLifecycle()
+    val shelf by com.plaayoo.app.data.BingeStore.shelf.collectAsStateWithLifecycle()
+    val spread = remember { SpreadState() }
+    var bingeButtonCenter by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val bingeGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var showHelp by rememberSaveable { mutableStateOf(false) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
@@ -100,11 +115,21 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
                 ) {
                     PlayfulToolButton(PlayfulIcon.SEARCH, "Search", 0, onSearch)
                     PlayfulToolButton(
-                        if (settings.gridView) PlayfulIcon.LIST else PlayfulIcon.GRID,
-                        if (settings.gridView) "List" else "Grid", 1,
-                        { Prefs.update { it.copy(gridView = !it.gridView) } },
+                        PlayfulIcon.BINGE, "Binge", 1,
+                        { spread.play(bingeButtonCenter) { com.plaayoo.app.data.BingeStore.setEnabled(!binge) } },
+                        Modifier.onGloballyPositioned { bingeButtonCenter = it.boundsInRoot().center },
+                        highlighted = binge,
                     )
-                    PlayfulToolButton(PlayfulIcon.SORT, "Sort", 2, { showSort = true })
+                    if (binge) {
+                        PlayfulToolButton(PlayfulIcon.HISTORY, "History", 2, onHistory)
+                    } else {
+                        PlayfulToolButton(
+                            if (settings.gridView) PlayfulIcon.LIST else PlayfulIcon.GRID,
+                            if (settings.gridView) "List" else "Grid", 2,
+                            { Prefs.update { it.copy(gridView = !it.gridView) } },
+                        )
+                        PlayfulToolButton(PlayfulIcon.SORT, "Sort", 3, { showSort = true })
+                    }
                     PlayfulToolButton(PlayfulIcon.HELP, "Help", 3, { showHelp = true })
                     PlayfulToolButton(PlayfulIcon.SETTINGS, "Settings", 4, onSettings)
                 }
@@ -120,6 +145,7 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
             when {
                 !lib.loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 folders.isEmpty() -> EmptyState("No videos yet", "Videos you download or record will show up here.")
+                binge -> BingeContent(shelf, allRecents, bingeGridState, onOpenShow)
                 else -> {
                     // One grid for both views (list = one column), so Continue watching and the
                     // summary keep their exact place, and their scroll, when switching views.
@@ -147,6 +173,9 @@ fun FoldersScreen(onOpenFolder: (String) -> Unit, onSearch: () -> Unit, onSettin
                 }
             }
         }
+    }
+
+    BingeSpread(spread)
     }
 
     folderActions?.let { f -> FolderActionsSheet(f) { folderActions = null } }

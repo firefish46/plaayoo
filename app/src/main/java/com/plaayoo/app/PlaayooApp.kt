@@ -22,6 +22,9 @@ class PlaayooApp : Application(), SingletonImageLoader.Factory {
         TrackMemory.init(this)
         com.plaayoo.app.data.NetworkStore.init(this)
         MediaRepository.init(this)
+        com.plaayoo.app.data.BingeStore.init(this)
+        com.plaayoo.app.data.WatchHistory.init(this)
+        com.plaayoo.app.data.ResumeFrames.init(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

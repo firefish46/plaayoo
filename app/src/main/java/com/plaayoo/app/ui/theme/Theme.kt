@@ -11,22 +11,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /** plaayoo lime, from the logo. */
-val Accent = Color(0xFFB4D567)
-val AccentSoft = Color(0xFFCDE69A)
-val AccentDeep = Color(0xFF7FA834)
-val OnAccent = Color(0xFF1B2108)
+val Accent = Color(0xFFB6F23A)
+val AccentSoft = Color(0xFFD7FB8C)
+val AccentDeep = Color(0xFF4FA80E)
+val OnAccent = Color(0xFF142200)
 
 /** Progress fill: deep lime into the logo lime into a pale highlight. */
-val AccentGradientColors = listOf(Color(0xFF86B23A), Accent, Color(0xFFDDEFA2))
+val AccentGradientColors = listOf(Color(0xFF3EDC4A), Accent, Color(0xFFF2FF5E))
 fun accentGradient(endX: Float = Float.POSITIVE_INFINITY) =
     androidx.compose.ui.graphics.Brush.horizontalGradient(AccentGradientColors, endX = endX)
 
 private val Dark = darkColorScheme(
     primary = Accent,
     onPrimary = OnAccent,
-    primaryContainer = Color(0xFF283214),
+    primaryContainer = Color(0xFF233A08),
     onPrimaryContainer = AccentSoft,
-    secondary = Color(0xFFDDEFA2),
+    secondary = Color(0xFFE6FF7A),
     onSecondary = OnAccent,
     background = Color(0xFF0D0E11),
     onBackground = Color(0xFFECEDEF),
@@ -46,9 +46,9 @@ private val Light = lightColorScheme(
     // Pure logo lime is too pale for text on white, so light mode uses a deeper shade of it.
     primary = AccentDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE9F3CF),
-    onPrimaryContainer = Color(0xFF2E3C0E),
-    secondary = Color(0xFF5E7D22),
+    primaryContainer = Color(0xFFE3F9C4),
+    onPrimaryContainer = Color(0xFF1F3A00),
+    secondary = Color(0xFF3F8A0A),
     background = Color(0xFFF7F7F9),
     surface = Color(0xFFF7F7F9),
     surfaceVariant = Color(0xFFEDEEF1),

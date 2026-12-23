@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
@@ -71,7 +74,7 @@ fun Context.openPlayer(video: Video, engine: EngineKind? = null) {
 }
 
 @Composable
-fun VideoThumbnail(video: Video, progress: Float, isNew: Boolean, modifier: Modifier = Modifier) {
+fun VideoThumbnail(video: Video, progress: Float, isNew: Boolean, modifier: Modifier = Modifier, image: Any? = null) {
     Box(
         modifier
             .aspectRatio(16f / 9f)
@@ -84,7 +87,7 @@ fun VideoThumbnail(video: Video, progress: Float, isNew: Boolean, modifier: Modi
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
         )
         AsyncImage(
-            model = video.thumb(),
+            model = image ?: video.thumb(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -302,6 +305,18 @@ fun VideoActionsSheet(video: Video, onDismiss: () -> Unit, context: Context) {
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            val seen = androidx.compose.runtime.remember(video) { com.plaayoo.app.data.BingeStore.info(video) }
+            if (seen.kind != com.plaayoo.app.data.MediaKind.OTHER) {
+                Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BingeBadge(seen.kind)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        seen.title + (seen.episodeLabel?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             SheetAction(Icons.Rounded.PlayArrow, "Play") { onDismiss(); context.openPlayer(video) }
             SheetAction(Icons.Rounded.Memory, "Play with VLC (software decoder)") {
@@ -313,6 +328,26 @@ fun VideoActionsSheet(video: Video, onDismiss: () -> Unit, context: Context) {
                     .putExtra(Intent.EXTRA_STREAM, video.uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(Intent.createChooser(send, "Share video"))
+            }
+            val bingeInfo = androidx.compose.runtime.remember(video) { com.plaayoo.app.data.BingeStore.info(video) }
+            val saving = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            if (bingeInfo.kind == com.plaayoo.app.data.MediaKind.OTHER) {
+                SheetAction(Icons.Rounded.Movie, "Add to Binge (it's a movie or series)") {
+                    com.plaayoo.app.data.BingeStore.teach(video, true); onDismiss()
+                }
+            } else {
+                SheetAction(Icons.Rounded.RemoveCircleOutline, "Remove from Binge (not a movie or series)") {
+                    com.plaayoo.app.data.BingeStore.teach(video, false); onDismiss()
+                }
+            }
+            SheetAction(Icons.Rounded.Bookmark, "Save to watch history") { saving.value = true }
+            if (saving.value) {
+                SaveToHistorySheet(
+                    SaveRequest(
+                        bingeInfo.title, bingeInfo.kind, bingeInfo.key,
+                        bingeInfo.episodeLabel,
+                    ),
+                ) { saving.value = false; onDismiss() }
             }
             SheetAction(Icons.Rounded.Edit, "Rename") { renaming.value = !renaming.value; confirmDelete.value = false }
             if (renaming.value) {

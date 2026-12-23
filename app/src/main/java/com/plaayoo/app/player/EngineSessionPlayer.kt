@@ -117,7 +117,7 @@ class EngineSessionPlayer(private val controller: PlayerController) : SimpleBase
 
     override fun handleStop(): ListenableFuture<*> {
         controller.engine?.pause()
-        controller.saveProgress()
+        controller.saveProgress(grabFrame = true)
         return Futures.immediateVoidFuture()
     }
 

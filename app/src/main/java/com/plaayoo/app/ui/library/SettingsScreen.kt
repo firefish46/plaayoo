@@ -29,7 +29,7 @@ import com.plaayoo.app.data.Prefs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onNetwork: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onNetwork: () -> Unit, onHistory: () -> Unit = {}) {
     val s by Prefs.settings.collectAsStateWithLifecycle()
     val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -100,6 +100,20 @@ fun SettingsScreen(onBack: () -> Unit, onNetwork: () -> Unit) {
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+            Header("Binge")
+            androidx.compose.material3.ListItem(
+                modifier = Modifier.clickable(onClick = onHistory),
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                headlineContent = { Text("Watch history") },
+                supportingContent = { Text("Movies and series you saved. Export or import as a file.") },
+                trailingContent = { Text("Open", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) },
+            )
+            SwitchRow(
+                "Ask to save finished titles", s.askHistory,
+                "After a movie or episode, offer to add it to your watch history",
+            ) { v -> Prefs.update { it.copy(askHistory = v) } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Header("Experimental")

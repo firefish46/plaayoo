@@ -58,6 +58,7 @@ object ResumeStore {
     fun recent(): List<Uri> = recentRaw().map(Uri::parse)
 
     fun forget(uri: Uri) {
+        runCatching { ResumeFrames.forget(uri) }
         sp.edit().remove(key(uri)).putString("__recent", recentRaw().filter { it != uri.toString() }.joinToString("\n")).apply()
         _version.value++
     }

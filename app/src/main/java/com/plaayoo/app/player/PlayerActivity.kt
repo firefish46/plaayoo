@@ -79,6 +79,26 @@ class PlayerActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** Videos shared to plaayoo: EXTRA_STREAM (one or many), or a ClipData list. */
+    private fun sharedStreams(intent: Intent): List<Uri> {
+        val out = mutableListOf<Uri>()
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)?.let(out::add)
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)?.let(out::addAll)
+        } else {
+            @Suppress("DEPRECATION")
+            when (val x = intent.extras?.get(Intent.EXTRA_STREAM)) {
+                is Uri -> out += x
+                is ArrayList<*> -> out += x.filterIsInstance<Uri>()
+            }
+        }
+        intent.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let(out::add) }
+        // A shared link (e.g. a video URL from a browser).
+        if (out.isEmpty()) intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { out += Uri.parse(it) }
+        return out.distinct()
+    }
+
     /** Opened from inside plaayoo (library, network, notification), not by another app. */
     private var fromApp = false
 
@@ -89,7 +109,18 @@ class PlayerActivity : ComponentActivity() {
             if (controller.item == null) finish()
             return
         }
-        val uri: Uri = intent.data ?: run { finish(); return }
+        val uri: Uri = when (intent.action) {
+            Intent.ACTION_SEND -> sharedStreams(intent).firstOrNull()
+            Intent.ACTION_SEND_MULTIPLE -> sharedStreams(intent).firstOrNull()
+            else -> intent.data
+        } ?: run { finish(); return }
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val all = sharedStreams(intent)
+            if (all.size > 1) {
+                controller.openList(all)
+                return
+            }
+        }
         val forced = intent.getStringExtra(EXTRA_ENGINE)?.let { runCatching { EngineKind.valueOf(it) }.getOrNull() }
         controller.open(uri, intent.getStringExtra(EXTRA_TITLE), forced)
     }
@@ -242,7 +273,7 @@ class PlayerActivity : ComponentActivity() {
         } else {
             controller.engine?.pause()
         }
-        controller.saveProgress()
+        controller.saveProgress(grabFrame = true)
     }
 
     override fun onDestroy() {

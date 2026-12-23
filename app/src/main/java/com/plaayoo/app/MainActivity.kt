@@ -60,8 +60,17 @@ class MainActivity : ComponentActivity() {
                                 onOpenFolder = { nav.navigate("folder/${Uri.encode(it)}") },
                                 onSearch = { nav.navigate("search") },
                                 onSettings = { nav.navigate("settings") },
+                                onOpenShow = { nav.navigate("show/${Uri.encode(it)}") },
+                                onHistory = { nav.navigate("history") },
                             )
                         }
+                        composable(
+                            "show/{key}",
+                            arguments = listOf(navArgument("key") { type = NavType.StringType }),
+                        ) { entry ->
+                            com.plaayoo.app.ui.library.ShowScreen(entry.arguments?.getString("key").orEmpty(), onBack = { nav.popBackStack() })
+                        }
+                        composable("history") { com.plaayoo.app.ui.library.HistoryScreen(onBack = { nav.popBackStack() }) }
                         composable(
                             "folder/{id}",
                             arguments = listOf(navArgument("id") { type = NavType.StringType }),
@@ -72,7 +81,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable("search") { SearchScreen(onBack = { nav.popBackStack() }) }
-                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, onNetwork = { nav.navigate("network") }) }
+                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, onNetwork = { nav.navigate("network") }, onHistory = { nav.navigate("history") }) }
                         composable("network") {
                             NetworkScreen(
                                 onBack = { nav.popBackStack() },

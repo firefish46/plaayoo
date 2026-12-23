@@ -49,6 +49,7 @@ data class Settings(
     /** Last fit/crop/stretch choice (name of player.ScaleMode). */
     val scaleMode: String = "FIT",
     val folderIcon: FolderIconStyle = FolderIconStyle.PLAAYOO,
+    val askHistory: Boolean = true,
 )
 
 fun defaultSubLanguages(): Set<String> =
@@ -101,6 +102,7 @@ object Prefs {
         osPassword = sp.getString("osPass", "") ?: "",
         scaleMode = sp.getString("scale", "FIT") ?: "FIT",
         folderIcon = enumOf("folderIcon", FolderIconStyle.PLAAYOO),
+        askHistory = sp.getBoolean("askHistory", true),
         subLanguages = sp.getStringSet("subLangs", null)?.toSet()?.takeIf { it.isNotEmpty() } ?: defaultSubLanguages(),
     )
 
@@ -134,6 +136,7 @@ object Prefs {
             .putStringSet("subLangs", s.subLanguages)
             .putString("scale", s.scaleMode)
             .putString("folderIcon", s.folderIcon.name)
+            .putBoolean("askHistory", s.askHistory)
             .apply()
     }
 }

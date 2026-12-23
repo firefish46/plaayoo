@@ -405,6 +405,46 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         AnimatedVisibility(notice != null, Modifier.align(Alignment.TopCenter).padding(top = 72.dp), enter = fadeIn(), exit = fadeOut()) {
             Pill { Text(notice?.text.orEmpty(), color = Color.White, fontSize = 14.sp) }
         }
+        // ---------- Watch history ----------
+        // Near the end of a movie/episode: log it if the title is already saved, otherwise
+        // offer to save it under a name the user picks.
+        val playingVideo = remember(controller.item) {
+            controller.item?.uri?.let { com.plaayoo.app.data.MediaRepository.library.value.videoByUri[it] }
+        }
+        val mediaInfo = remember(playingVideo) { playingVideo?.let { com.plaayoo.app.data.BingeStore.info(it) } }
+        var historyPrompt by remember(controller.item) { mutableStateOf<com.plaayoo.app.ui.library.SaveRequest?>(null) }
+        var historyHandled by remember(controller.item) { mutableStateOf(false) }
+        val nearEnd = st.durationMs > 60_000 && (position >= st.durationMs * 0.9 || st.ended)
+        LaunchedEffect(nearEnd, mediaInfo) {
+            val info = mediaInfo ?: return@LaunchedEffect
+            if (!nearEnd || historyHandled || info.kind == com.plaayoo.app.data.MediaKind.OTHER) return@LaunchedEffect
+            historyHandled = true
+            val saved = com.plaayoo.app.data.WatchHistory.find(info.key)
+            if (saved != null) {
+                com.plaayoo.app.data.WatchHistory.record(saved.name, saved.kind, info.key, info.episodeLabel)
+                controller.show(info.episodeLabel?.let { "Logged $it of ${saved.name}" } ?: "Logged in watch history")
+            } else if (settings.askHistory && com.plaayoo.app.data.WatchHistory.shouldAsk(info.key)) {
+                historyPrompt = com.plaayoo.app.ui.library.SaveRequest(info.title, info.kind, info.key, info.episodeLabel)
+            }
+        }
+        AnimatedVisibility(
+            historyPrompt != null && !locked && sheet == null,
+            Modifier.align(Alignment.TopEnd).windowInsetsPadding(controlInsets()).padding(top = 64.dp, end = 16.dp),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            historyPrompt?.let { req ->
+                HistoryPrompt(
+                    req,
+                    onSave = { name ->
+                        com.plaayoo.app.data.WatchHistory.record(name, req.kind, req.key, req.episode)
+                        historyPrompt = null
+                        controller.show("Saved to watch history")
+                    },
+                    onDismiss = { com.plaayoo.app.data.WatchHistory.decline(req.key); historyPrompt = null },
+                )
+            }
+        }
+
         val resumeLabel = controller.resumeLabel()
         AnimatedVisibility(
             resumeLabel != null && !locked,
@@ -671,3 +711,32 @@ private fun controlInsets(): WindowInsets =
     WindowInsets.displayCutout.union(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
 
 fun trimSpeed(s: Float): String = if (s % 1f == 0f) s.toInt().toString() else s.toString().trimEnd('0')
+
+@Composable
+private fun HistoryPrompt(req: com.plaayoo.app.ui.library.SaveRequest, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember(req) { mutableStateOf(req.name) }
+    Column(
+        Modifier.width(300.dp).overlaySurface(RoundedCornerShape(18.dp), glassEnabled()).padding(16.dp),
+    ) {
+        Text(
+            if (req.kind == com.plaayoo.app.data.MediaKind.EPISODE) "Keep track of this series?" else "Finished? Save it to your history",
+            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = name, onValueChange = { name = it }, singleLine = true,
+            label = { Text("Name") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (name.isNotBlank()) onSave(name) }),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Not now", color = Color.White.copy(alpha = 0.8f)) }
+            TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) {
+                Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}

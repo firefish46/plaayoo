@@ -130,9 +130,9 @@ fun SeekBar(
         if (markA != null && duration > 0) {
             val ax = size.width * (markA.toFloat() / duration).coerceIn(0f, 1f)
             val bx = markB?.let { size.width * (it.toFloat() / duration).coerceIn(0f, 1f) }
-            if (bx != null) drawRect(Color(0x66DDEFA2), Offset(ax, y - h * 1.5f), Size(bx - ax, h * 3))
-            drawRect(Color(0xFFDDEFA2), Offset(ax - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
-            if (bx != null) drawRect(Color(0xFFDDEFA2), Offset(bx - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
+            if (bx != null) drawRect(Color(0x66F2FF5E), Offset(ax, y - h * 1.5f), Size(bx - ax, h * 3))
+            drawRect(Color(0xFFF2FF5E), Offset(ax - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
+            if (bx != null) drawRect(Color(0xFFF2FF5E), Offset(bx - 1.dp.toPx(), y - 7.dp.toPx()), Size(2.dp.toPx(), 14.dp.toPx()))
         }
         // Gradient spans the whole bar, so the colour under the playhead shows how far in you are.
         drawRoundRect(com.plaayoo.app.ui.theme.accentGradient(size.width), Offset(0f, y - h / 2), Size(size.width * fraction, h), r)
