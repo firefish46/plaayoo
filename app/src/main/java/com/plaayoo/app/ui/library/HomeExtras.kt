@@ -33,7 +33,7 @@ import com.plaayoo.app.ui.theme.PlayfulIconCanvas
 
 /** "Continue watching": up to 5 recently played videos as sliding cards. */
 @Composable
-fun RecentlyPlayed(videos: List<Video>, modifier: Modifier = Modifier) {
+fun RecentlyPlayed(videos: List<Video>, modifier: Modifier = Modifier, titleOf: (Video) -> String = { it.title.substringBeforeLast('.') }) {
     val ctx = LocalContext.current
     Column(modifier.padding(top = 10.dp, bottom = 4.dp)) {
         Text(
@@ -51,7 +51,7 @@ fun RecentlyPlayed(videos: List<Video>, modifier: Modifier = Modifier) {
                     VideoThumbnail(v, progress, isNew = false, image = resumeFrameModel(v))
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        v.title.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        titleOf(v), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                     )
                     val left = (v.durationMs * (1f - progress)).toLong()

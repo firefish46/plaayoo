@@ -182,7 +182,9 @@ fun BingeContent(
             )
         }
         if (inBinge.isNotEmpty()) {
-            item(key = "binge-recent", span = { GridItemSpan(maxLineSpan) }) { RecentlyPlayed(inBinge, Modifier.fullBleed(edge)) }
+            item(key = "binge-recent", span = { GridItemSpan(maxLineSpan) }) { RecentlyPlayed(inBinge.take(5), Modifier.fullBleed(edge)) { v ->
+                shelf.info[v.uri]?.let { i -> i.title + (i.episodeLabel?.let { " · $it" } ?: "") } ?: v.title.substringBeforeLast('.')
+            } }
         }
         if (shelf.shows.isNotEmpty()) {
             item(key = "binge-series", span = { GridItemSpan(maxLineSpan) }) {

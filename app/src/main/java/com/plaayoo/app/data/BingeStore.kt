@@ -41,7 +41,10 @@ object BingeStore : BingeTeaching {
         val hidden = Prefs.settings.map { it.hiddenFolders }.distinctUntilChanged()
         shelf = combine(MediaRepository.library, _version, hidden) { lib, _, hiddenIds ->
             if (!lib.loaded) BingeShelf()
-            else buildBingeShelf(lib.videos.filter { it.folderId !in hiddenIds }, this)
+            // Never let a classifier problem take the app down: Binge just shows nothing.
+            else runCatching { buildBingeShelf(lib.videos.filter { it.folderId !in hiddenIds }, this) }
+                .onFailure { android.util.Log.e("Binge", "classification failed", it) }
+                .getOrDefault(BingeShelf(analysed = lib.videos.size))
         }.stateIn(scope, SharingStarted.Eagerly, BingeShelf())
     }
 
@@ -72,5 +75,7 @@ object BingeStore : BingeTeaching {
     }
 
     fun info(video: Video): MediaInfo =
-        shelf.value.info[video.uri] ?: MediaClassifier.classify(video.facts(), folderBias(video.folderId))
+        shelf.value.info[video.uri]
+            ?: runCatching { MediaClassifier.classify(video.facts(), folderBias(video.folderId)) }.getOrNull()
+            ?: MediaInfo(MediaKind.OTHER, 0f, video.title.substringBeforeLast('.'), key = "")
 }

@@ -54,7 +54,7 @@ object MediaClassifier {
     private val NXNN = Regex("(?<![0-9])(\\d{1,2})x(\\d{2,3})(?![0-9p])")
     private val EP_WORD = Regex("(?i)(?<![a-z])(?:ep|episode|epi|e)[ ._-]*(\\d{1,3})(?!\\d)")
     /** Anime / fansub style: "[Group] Show - 12 (1080p)". */
-    private val DASH_EP = Regex("(?<=\\s-\\s)(\\d{1,3})(?=v\\d)?(?=\\s|$|[\\[(])")
+    private val DASH_EP = Regex("(?<=\\s-\\s)(\\d{1,3})(?:v\\d)?(?=\\s|$|[\\[(])")
     private val SEASON_WORD = Regex("(?i)(?<![a-z])(?:season|series|s)[ ._-]*(\\d{1,2})(?!\\d)")
     private val YEAR = Regex("(?<![0-9])(19[3-9]\\d|20[0-3]\\d)(?![0-9])")
     private val DATE = Regex("(?<![0-9])(19|20)\\d{2}[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\\d|3[01])(?![0-9])")
@@ -189,7 +189,7 @@ object MediaClassifier {
     }
 
     private fun tidy(s: String): String = s
-        .replace(Regex("\\[[^\\]]*]|\\{[^}]*}"), " ") // [YTS.MX], {group}
+        .replace(Regex("\\[[^\\]]*\\]|\\{[^}]*\\}"), " ") // [YTS.MX], {group}
         .replace(Regex("[._]+"), " ")
         .replace(Regex("[()]"), " ")
         .replace(Regex("\\s+-\\s*$|^\\s*-\\s+"), " ")
