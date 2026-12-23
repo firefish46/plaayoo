@@ -408,11 +408,26 @@ fun PlayerScreen(activity: PlayerActivity, controller: PlayerController) {
         // ---------- Watch history ----------
         // Near the end of a movie/episode: log it if the title is already saved, otherwise
         // offer to save it under a name the user picks.
-        val playingVideo = remember(controller.item) {
-            controller.item?.uri?.let { com.plaayoo.app.data.MediaRepository.library.value.videoByUri[it] }
+        val library by com.plaayoo.app.data.MediaRepository.library.collectAsStateWithLifecycle()
+        // Opened straight from another app: the library may not have been scanned in this process yet.
+        LaunchedEffect(Unit) { if (!library.loaded) com.plaayoo.app.data.MediaRepository.scan() }
+        val playingVideo = remember(controller.item, library) { controller.item?.uri?.let { library.videoByUri[it] } }
+        val knownDuration = st.durationMs > 0
+        val mediaInfo = remember(playingVideo, controller.item, knownDuration) {
+            when {
+                playingVideo != null -> com.plaayoo.app.data.BingeStore.info(playingVideo)
+                // Not in the library (e.g. shared from a chat app's cache): judge by name and length.
+                controller.item != null && knownDuration -> runCatching {
+                    com.plaayoo.app.data.MediaClassifier.classify(
+                        com.plaayoo.app.data.MediaFacts(controller.item!!.title, "", "", st.durationMs),
+                    )
+                }.getOrNull()
+                else -> null
+            }
         }
-        val mediaInfo = remember(playingVideo) { playingVideo?.let { com.plaayoo.app.data.BingeStore.info(it) } }
-        var historyPrompt by remember(controller.item) { mutableStateOf<com.plaayoo.app.ui.library.SaveRequest?>(null) }
+        // Not tied to the video: if the next episode starts, the question stays until answered.
+        var historyPrompt by remember { mutableStateOf<com.plaayoo.app.ui.library.SaveRequest?>(null) }
+        LaunchedEffect(historyPrompt != null) { controller.holdAtEnd = historyPrompt != null }
         var historyHandled by remember(controller.item) { mutableStateOf(false) }
         val nearEnd = st.durationMs > 60_000 && (position >= st.durationMs * 0.9 || st.ended)
         LaunchedEffect(nearEnd, mediaInfo) {

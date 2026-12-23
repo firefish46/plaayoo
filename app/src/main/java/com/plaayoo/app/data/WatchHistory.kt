@@ -38,9 +38,12 @@ object WatchHistory {
     /** Keys the user said "not now" to: don't ask about them again. */
     private val declined = HashSet<String>()
 
-    fun init(context: Context) {
-        file = File(context.filesDir, "watch_history.json")
-        askedFile = File(context.filesDir, "watch_history_declined.txt")
+    fun init(context: Context) = initIn(context.filesDir)
+
+    internal fun initIn(dir: File) {
+        file = File(dir, "watch_history.json")
+        askedFile = File(dir, "watch_history_declined.txt")
+        declined.clear()
         _entries.value = runCatching { parse(file.readText()) }.getOrDefault(emptyList())
         runCatching { declined += askedFile.readLines().filter { it.isNotBlank() } }
     }

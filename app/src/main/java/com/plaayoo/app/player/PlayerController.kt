@@ -68,6 +68,13 @@ class PlayerController(private val context: Context) {
     val currentSpeed: Float get() = speed
     private var noticeJob: Job? = null
     var onFinished: () -> Unit = {}
+    /** Set while the UI is asking something (e.g. save to watch history): don't close at the end. */
+    var holdAtEnd = false
+        set(v) {
+            field = v
+            if (!v && finishWhenReleased) { finishWhenReleased = false; onFinished() }
+        }
+    private var finishWhenReleased = false
 
     data class Notice(val text: String, val id: Long = System.nanoTime())
 
@@ -322,7 +329,9 @@ class PlayerController(private val context: Context) {
             show("Sleep timer: stopped after this video")
             return
         }
-        if (Prefs.current.autoPlayNext && index < playlist.lastIndex) next() else onFinished()
+        if (Prefs.current.autoPlayNext && index < playlist.lastIndex) next()
+        else if (holdAtEnd) finishWhenReleased = true // a question is on screen: wait for the answer
+        else onFinished()
     }
 
     // ---- remembered audio / subtitle tracks ------------------------------------------
